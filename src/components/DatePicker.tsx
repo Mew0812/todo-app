@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { formatDate, localDate, offsetDate, parseDate } from '../data/model'
+import { calendarDate, formatDate, offsetDate, parseDate } from '../data/model'
 
 function DateGrid({ today, selected, onSelect }: { today: string; selected: string | null; onSelect: (date: string) => void }) {
   const [month, setMonth] = useState(today.slice(0, 7) + '-01')
@@ -12,7 +12,7 @@ function DateGrid({ today, selected, onSelect }: { today: string; selected: stri
     setMonth(value => {
       const next = parseDate(value)
       next.setMonth(next.getMonth() + delta)
-      return localDate(next)
+      return calendarDate(next)
     })
   }
   return <div className="calendar" onTouchStart={event => {

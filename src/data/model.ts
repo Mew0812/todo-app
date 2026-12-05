@@ -45,22 +45,29 @@ export const fresh = (): Data => ({
   version: 1, tasks: [], groups: [],
   settings: { ungroupedCollapsed: false, createdAt: iso(), lastBackup: null },
 })
-export function localDate(date = new Date()) {
+export function calendarDate(date: Date) {
   const part = (n: number) => String(n).padStart(2, '0')
   return `${date.getFullYear()}-${part(date.getMonth() + 1)}-${part(date.getDate())}`
+}
+export function localDate(date = new Date()) {
+  // Japan Standard Time is UTC+09:00 year-round.
+  return new Date(date.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10)
+}
+export function nextMidnight(now = new Date()) {
+  return Date.parse(offsetDate(localDate(now), 1) + 'T00:00:00+09:00')
 }
 export const parseDate = (value: string) => new Date(value + 'T00:00:00')
 export function offsetDate(value: string, days: number) {
   const date = parseDate(value)
   date.setDate(date.getDate() + days)
-  return localDate(date)
+  return calendarDate(date)
 }
 export function futureRange(today: string) {
   const end = parseDate(today)
   end.setDate(1)
   end.setMonth(end.getMonth() + 2)
   end.setDate(0)
-  return { start: offsetDate(today, 1), end: localDate(end) }
+  return { start: offsetDate(today, 1), end: calendarDate(end) }
 }
 export function futureDates(today: string) {
   const { start, end } = futureRange(today)
@@ -142,7 +149,7 @@ export function addTask(data: Data, task: Task, atTop: boolean): Data {
 }
 
 function prependSomeday(data: Data, task: Task): Data {
-  const first = { ...task, someday: true as const, date: null, important: false, todayTop: undefined, order: 0 }
+  const first = { ...task, someday: true as const, date: null, todayTop: undefined, order: 0 }
   const tasks = data.tasks.map(row => row.id === task.id ? first : row.someday ? { ...row, order: row.order + 1 } : row)
   return { ...data, tasks: tasks.some(row => row.id === task.id) ? tasks : [...tasks, first] }
 }
@@ -189,13 +196,7 @@ export function updateTask(data: Data, id: string, apply: (task: Task) => Task):
   const task = { ...apply(previous), updatedAt: iso() }
   if (!previous.someday && task.someday) return prependSomeday(data, task)
   if (previous.someday && !task.someday) task.order = data.tasks.reduce((max, row) => Math.max(max, row.order + 1), 0)
-  const next = { ...data, tasks: data.tasks.map(row => row.id === id ? task : row) }
-  if (previous.important || !task.important || !task.date || task.completed || task.deletedAt) return next
-  const date = task.date
-  const group = date > localDate() ? undefined : task.groupId
-  const first = data.tasks.filter(row => !row.someday && row.id !== id && row.date === date && !row.completed && !row.deletedAt
-    && (group === undefined || group === row.groupId)).sort((a, b) => a.order - b.order)[0]
-  return first ? moveWithinDate(next, id, date, first.id, group) : next
+  return { ...data, tasks: data.tasks.map(row => row.id === id ? task : row) }
 }
 export function restore(task: Task, fromTrash = false): Task {
   return fromTrash ? { ...task, deletedAt: null } : { ...task, completed: false, completedAt: null }

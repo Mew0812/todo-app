@@ -24,7 +24,7 @@ export function AddTask({ tab, today, initialDate, groups, onClose, onAdd }:
       const success = await onAdd({
         id: crypto.randomUUID(), title, date, someday: someday ? true : undefined,
         groupId: String(form.get('group') ?? '') || null,
-        important: form.has('important'), note: String(form.get('note') ?? ''), checklist: [],
+        important: false, note: String(form.get('note') ?? ''), checklist: [],
         createdAt: now, updatedAt: now, completedAt: null, deletedAt: null, completed: false, order: 0,
       })
       if (success) {
@@ -40,9 +40,8 @@ export function AddTask({ tab, today, initialDate, groups, onClose, onAdd }:
         <div className="form-stack disclosure-body">
           {!future && !someday && <label>予定日<input type="date" name="date" min={minimum} defaultValue={today} required
             onInvalid={event => { const details = event.currentTarget.closest('details'); if (details) details.open = true }} /></label>}
-          {!someday && <><label>グループ<select name="group"><option value="">グループなし</option>
-            {groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}</select></label>
-          <label className="check-label"><input name="important" type="checkbox" />重要</label></>}
+          {!someday && <label>グループ<select name="group"><option value="">グループなし</option>
+            {groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}</select></label>}
           <label>メモ<textarea name="note" rows={3} /></label>
         </div>
       </details>
@@ -57,11 +56,20 @@ export function TaskDetail({ task, today, groupName, onClose, onSave }:
   const [name, setName] = useState(task.title)
   const [newItem, setNewItem] = useState('')
   const [picker, setPicker] = useState(false)
+  const [changingDate, setChangingDate] = useState(false)
   const listInput = useRef<HTMLInputElement>(null)
   const readOnly = draft.completed
+  const showToday = draft.someday || !draft.date || draft.date > today
   function edit(patch: Partial<Task>) {
     setDraft(current => ({ ...current, ...patch }))
     onSave(patch)
+  }
+  async function schedule(date: string | null) {
+    if (readOnly || changingDate || (date !== null && date < localDate())) return
+    setChangingDate(true)
+    const patch: Partial<Task> = { date, someday: date === null ? true : undefined }
+    if (await onSave(patch)) setDraft(current => ({ ...current, ...patch }))
+    setChangingDate(false)
   }
   return <Sheet title="タスクの詳細" onClose={picker ? () => setPicker(false) : onClose}>
     <div className="form-stack detail-fields">
@@ -72,11 +80,15 @@ export function TaskDetail({ task, today, groupName, onClose, onSave }:
           if (title) edit({ title })
         }} /></label>
       <div className="detail-meta">
-        <button type="button" className="soft" disabled={readOnly}
+        <button type="button" className="soft" disabled={readOnly || changingDate}
           onClick={() => setPicker(true)}>{draft.someday ? '実施日を決める' : formatDate(draft.date)}</button>
-        {!draft.someday && <><button type="button" className="soft" disabled={readOnly} aria-pressed={draft.important}
-          onClick={() => edit({ important: !draft.important })}>{draft.important ? '★' : '☆'} 重要</button>
-        {groupName && <span>{groupName}</span>}</>}
+        {!readOnly && <>
+          <button type="button" className="soft" disabled={changingDate}
+            onClick={() => schedule(offsetDate(localDate(), showToday ? 0 : 1))}>{showToday ? '今日' : '明日'}</button>
+          {!draft.someday && <button type="button" className="soft" disabled={changingDate}
+            onClick={() => schedule(null)}>将来</button>}
+        </>}
+        {!draft.someday && groupName && <span>{groupName}</span>}
       </div>
       <section className="detail-section">
         <h3>メモ</h3>
@@ -114,14 +126,8 @@ export function TaskDetail({ task, today, groupName, onClose, onSave }:
       </section>
     </div>
     {picker && <DatePicker today={today} value={draft.date}
-      onChange={async date => {
-        if (!draft.someday) {
-          edit({ date })
-          return
-        }
-        if (date >= localDate() && await onSave({ date, someday: undefined })) onClose()
-      }}
-      onSomeday={draft.someday ? undefined : () => edit({ someday: true, date: null, important: false })}
+      onChange={schedule}
+      onSomeday={draft.someday ? undefined : () => schedule(null)}
       onClose={() => setPicker(false)} />}
   </Sheet>
 }

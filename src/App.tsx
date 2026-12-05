@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { CalendarDays, CalendarRange, Check, Plus, Settings2, Sparkles } from 'lucide-react'
 import { useAddScroll } from './components/useAddScroll'
 import { useScreenSwipe } from './components/useScreenSwipe'
-import { addTask, belongs, changeDate, formatDate, iso, localDate, moveSomeday, moveTask, moveWithinDate, moveTomorrowToToday, offsetDate, preserveTomorrowMoves, tabs, updateTask, restore as restoreTask, retention, colors,
+import { addTask, belongs, changeDate, formatDate, iso, localDate, moveSomeday, moveTask, moveWithinDate, moveTomorrowToToday, nextMidnight, offsetDate, preserveTomorrowMoves, tabs, updateTask, restore as restoreTask, retention, colors,
   type Data, type Tab, type Task } from './data/model'
 import { readBackup, update, type Change } from './data/storage'
 import { Settings } from './screens/Settings'
@@ -63,9 +63,7 @@ export default function App() {
     const refresh = () => {
       if (!document.hidden) refreshRef.current()
       window.clearTimeout(midnight)
-      const next = new Date()
-      next.setHours(24, 0, 0, 0)
-      midnight = window.setTimeout(refresh, Math.max(1, next.getTime() - Date.now()))
+      midnight = window.setTimeout(refresh, Math.max(1, nextMidnight() - Date.now()))
     }
     refresh()
     const timer = window.setInterval(refresh, 30_000)
@@ -190,7 +188,6 @@ export default function App() {
 
   const actions: Actions = {
     open: openTask, complete: task => leave(task, false), remove: task => leave(task, true),
-    importance: task => patch(task.id, row => ({ ...row, important: !row.important })),
   }
 
   return <div className="app">

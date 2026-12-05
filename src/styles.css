@@ -54,16 +54,14 @@ svg { flex-shrink: 0; }
 .date-heading button { width: 100%; min-height: 44px; text-align: left; font-weight: inherit; }
 .date-header { display: flex; align-items: center; gap: 8px; }
 .date-header .date-heading { flex: 1; min-width: 0; }
-.move-tomorrow { flex-shrink: 0; font-size: 13px; }
+.move-tomorrow { flex-shrink: 0; font-size: 13px; position: relative; top: -6px; }
 .task-group { margin-bottom: 12px; }
 .group-heading button { width: 100%; display: flex; text-align: left; align-items: center; gap: 9px; min-height: 44px; font-weight: 700; font-size: 14px; }
 .group-heading i { width: 3px; height: 17px; border-radius: 3px; }
 .group-heading small { color: var(--muted); font-weight: 500; }
 .group-heading svg { margin-left: auto; color: var(--muted); margin-right: 7px; }
 .group-heading [aria-expanded="false"] svg { transform: rotate(-90deg); }
-.task-card { display: grid; grid-template-columns: 42px minmax(0, 1fr) 42px 42px; align-items: center; min-height: 52px; padding: 2px 0; background: var(--panel); border: 1px solid var(--border); border-radius: 13px; }
-.task-card.important { background: #26231f; border-color: #44392a; }
-.task-card.someday-card { grid-template-columns: 42px minmax(0, 1fr) 42px; }
+.task-card { display: grid; grid-template-columns: 42px minmax(0, 1fr) 42px; align-items: center; min-height: 52px; padding: 2px 0; background: var(--panel); border: 1px solid var(--border); border-radius: 13px; }
 .task-copy { padding: 4px 0; min-width: 0; }
 .task-name { line-height: 1.4; }
 .text-button, .trash-name { text-align: left; overflow-wrap: anywhere; }
@@ -74,7 +72,6 @@ svg { flex-shrink: 0; }
 .complete span { display: grid; place-items: center; border: 1.5px solid #878b9d; width: 21px; height: 21px; border-radius: 50%; }
 .complete svg { opacity: 0; }
 .complete:active svg, .complete:focus-visible svg { opacity: 1; }
-.star[aria-pressed="true"] { color: #f5cb62; }
 .task-list { display: grid; gap: 7px; }
 .drag-card, .sortable-row { -webkit-touch-callout: none; user-select: none; touch-action: pan-y; }
 .drag-card input, .sortable-row input { user-select: text; -webkit-touch-callout: default; }
@@ -128,7 +125,7 @@ input::-webkit-date-and-time-value { text-align: left; }
 textarea { resize: vertical; }
 details > textarea.disclosure-body { width: calc(100% - 20px); }
 input[type="checkbox"] { accent-color: var(--accent); width: 21px; height: 21px; flex: 0 0 21px; }
-.form-stack .check-label, .detail-meta, .backup-buttons { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.detail-meta, .backup-buttons { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .detail-meta span { color: var(--muted); font-size: 13px; }
 .detail-meta button { font-size: 14px; }
 .detail-fields { grid-template-columns: minmax(0, 1fr); }

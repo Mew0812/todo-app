@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { DndContext, DragOverlay, pointerWithin, rectIntersection, useDraggable, useDroppable,
   type CollisionDetection, type DragEndEvent } from '@dnd-kit/core'
-import { Check, ChevronDown, ListChecks, Star, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, ListChecks, Trash2 } from 'lucide-react'
 import { formatDate, futureDates, offsetDate, todayPriority, type Data, type Tab, type Task } from '../data/model'
 import { useLongPressSensors } from '../components/SortableRows'
 
@@ -13,7 +13,22 @@ const collision: CollisionDetection = args => {
   const valid = args.droppableContainers.filter(container => Boolean(container.data.current?.date)
     === Boolean(args.active.data.current?.date))
   const options = { ...args, droppableContainers: valid }
-  return args.pointerCoordinates ? pointerWithin(options) : rectIntersection(options)
+  const pointer = args.pointerCoordinates
+  if (!pointer) return rectIntersection(options)
+  const hits = pointerWithin(options)
+  if (hits.length) return hits
+
+  // Keep a vertical overshoot attached to the nearest end of a visible list.
+  // Real drop zones (including collapsed groups and empty dates) win first.
+  let closest: { id: typeof args.active.id; distance: number } | undefined
+  for (const container of valid) {
+    const target = container.data.current
+    const rect = args.droppableRects.get(container.id)
+    if (!target?.edge || !rect || pointer.x < rect.left || pointer.x > rect.right) continue
+    const distance = target.edge === 'start' ? rect.top - pointer.y : pointer.y - rect.bottom
+    if (distance >= 0 && (!closest || distance < closest.distance)) closest = { id: container.id, distance }
+  }
+  return closest ? [{ id: closest.id }] : []
 }
 
 export function HistoryRows({ tasks, onOpen, onRestore, onRemove }:
@@ -27,12 +42,11 @@ export function HistoryRows({ tasks, onOpen, onRestore, onRemove }:
 
 export type Actions = {
   open: (task: Task) => void; complete: (task: Task) => void; remove: (task: Task) => void
-  importance: (task: Task) => void
 }
 
 export function Card({ task, actions, animation }: { task: Task; actions?: Actions; animation?: string }) {
   const progress = task.checklist.filter(item => item.checked).length
-  return <article className={['task-card', task.someday ? 'someday-card' : task.important ? 'important' : '', animation ?? ''].join(' ')}>
+  return <article className={`task-card ${animation ?? ''}`}>
     <button className="icon-button complete" aria-label="完了にする" tabIndex={actions ? 0 : -1}
       onClick={() => actions?.complete(task)}><span><Check size={13} /></span></button>
     <div className="task-copy">
@@ -40,8 +54,6 @@ export function Card({ task, actions, animation }: { task: Task; actions?: Actio
         onClick={() => actions?.open(task)}>{task.title}</button>
       {task.checklist.length > 0 && <div className="task-meta"><span><ListChecks size={15} />{progress}/{task.checklist.length}</span></div>}
     </div>
-    {!task.someday && <button className="icon-button star" aria-label="重要" aria-pressed={task.important} tabIndex={actions ? 0 : -1}
-      onClick={() => actions?.importance(task)}><Star size={19} fill={task.important ? 'currentColor' : 'none'} /></button>}
     <button className="icon-button delete" aria-label="削除" tabIndex={actions ? 0 : -1}
       onClick={() => actions?.remove(task)}><Trash2 size={18} /></button>
   </article>
@@ -61,15 +73,17 @@ function DragCard({ task, actions, animation, destination, showTargets }:
       <Card task={task} actions={actions} animation={animation} />
     </div>
     {showTargets && <>
-      <DropZone id={'before:' + task.id} destination={destination} className="card-target target-before" />
-      <DropZone id={'after:' + task.id} destination={{ ...destination, index: index + 1 }} className="card-target target-after" />
+      <DropZone id={'before:' + task.id} destination={destination} edge={index === 0 ? 'start' : undefined}
+        className="card-target target-before" />
+      <DropZone id={'after:' + task.id} destination={{ ...destination, index: index + 1 }}
+        edge={index === destination.tasks.length - 1 ? 'end' : undefined} className="card-target target-after" />
     </>}
   </div>
 }
 
-function DropZone({ id, destination, children, className }:
-  { id: string; destination: Destination; children?: ReactNode; className?: string }) {
-  const { setNodeRef, isOver } = useDroppable({ id, data: destination })
+function DropZone({ id, destination, children, className, edge }:
+  { id: string; destination: Destination; children?: ReactNode; className?: string; edge?: 'start' | 'end' }) {
+  const { setNodeRef, isOver } = useDroppable({ id, data: edge ? { ...destination, edge } : destination })
   return <div ref={setNodeRef} className={(className ?? '') + (isOver ? ' drop-active' : '')}>
     {children}{isOver && <span className="drop-line" aria-hidden="true" />}
   </div>

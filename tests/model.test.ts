@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { addTask, backup, belongs, changeDate, fresh, futureDates, localDate, maintain, moveSomeday, moveTask, moveWithinDate, moveTomorrowToToday, offsetDate, preserveTomorrowMoves, restore, retention, updateTask, type Task } from '../src/data/model.ts'
 
-const now = new Date(2026, 10, 19, 11)
+const now = new Date('2026-11-19T11:00:00+09:00')
 const timestamp = now.toISOString()
 
 test('someday is explicit, survives backups and rollover, and keeps its own manual order', () => {
@@ -13,10 +13,10 @@ test('someday is explicit, survives backups and rollover, and keeps its own manu
   const added = addTask(first, task('new', { someday: true, date: null }), false)
   const moved = moveSomeday(added, 'scheduled', 'new')
   const restored = backup.parse(JSON.parse(JSON.stringify(moved)))
-  const after = maintain(restored, new Date(2026, 10, 22))
+  const after = maintain(restored, new Date('2026-11-22T00:00:00+09:00'))
   assert.deepEqual(moveTomorrowToToday(after, now), after)
   assert.deepEqual(after.tasks.filter(row => belongs(row, '将来', current)).sort((a, b) => a.order - b.order)
-    .map(row => [row.id, row.date, row.important]), [['scheduled', null, false], ['new', null, false]])
+    .map(row => [row.id, row.date, row.important]), [['scheduled', null, true], ['new', null, false]])
   const back = updateTask(after, 'scheduled', row => changeDate(row, tomorrow)).tasks.find(row => row.id === 'scheduled')!
   assert.equal(back.note, '保つ')
   assert.equal(belongs(back, '明日以降', current), true)
@@ -42,7 +42,7 @@ test('manual tomorrow move preserves fields, excludes completed and trashed task
   assert.deepEqual(backup.parse(JSON.parse(JSON.stringify(moved))).settings.tomorrowMoves, [current])
   const restored = preserveTomorrowMoves(moved, data)
   assert.equal(moveTomorrowToToday(restored, now), restored)
-  const next = maintain(moved, new Date(2026, 10, 20))
+  const next = maintain(moved, new Date('2026-11-20T00:00:00+09:00'))
   assert.equal(next.tasks[0].date, tomorrow)
   assert.equal(next.tasks[2].date, later)
 })
@@ -104,7 +104,7 @@ test('rollover preserves stars, order, and the dates of completed and deleted ta
     task('closed', { completed: true, completedAt: timestamp }),
     task('trashed', { deletedAt: timestamp }),
   ] }
-  const next = new Date(2026, 10, 20, 0)
+  const next = new Date('2026-11-20T00:00:00+09:00')
   const rolled = maintain(before, next)
   assert.deepEqual(rolled.tasks.map(row => row.date), [tomorrow, tomorrow, yesterday, yesterday])
   assert.deepEqual(rolled.tasks.map(row => row.important), [true, false, false, false])
@@ -156,23 +156,9 @@ test('legacy backup drops the sort preference and keeps task positions', () => {
   assert.deepEqual(migrated.tasks, data.tasks)
 })
 
-test('starring moves only within the Today group or the future date without changing membership', () => {
-  const current = localDate()
-  const future = offsetDate(current, 1)
-  const data = { ...fresh(), tasks: [
-    task('other-group', { date: current, groupId: 'other', order: 0 }),
-    task('group-first', { date: current, groupId: 'work', order: 1 }),
-    task('group-second', { date: current, groupId: 'work', order: 2 }),
-    task('future-first', { date: future, groupId: 'other', order: 3 }),
-    task('future-second', { date: future, groupId: 'work', order: 4 }),
-  ] }
-  const star = (data: ReturnType<typeof fresh>, id: string, important: boolean) =>
-    updateTask(data, id, row => ({ ...row, important }))
-  const ids = (data: ReturnType<typeof fresh>) => [...data.tasks].sort((a, b) => a.order - b.order).map(row => row.id)
-  const todayStar = star(data, 'group-second', true)
-  assert.deepEqual(ids(todayStar), ['other-group', 'group-second', 'group-first', 'future-first', 'future-second'])
-  const futureStar = star(todayStar, 'future-second', true)
-  assert.deepEqual(ids(futureStar), ['other-group', 'group-second', 'group-first', 'future-second', 'future-first'])
-  assert.deepEqual(ids(star(futureStar, 'future-second', false)), ids(futureStar))
-  assert.deepEqual(futureStar.tasks.map(row => row.groupId), data.tasks.map(row => row.groupId))
+test('a legacy importance flag never changes manual order', () => {
+  const data = { ...fresh(), tasks: [task('first', { order: 0 }), task('second', { order: 1 })] }
+  const updated = updateTask(data, 'second', row => ({ ...row, important: true }))
+  assert.deepEqual(updated.tasks.map(row => row.order), [0, 1])
+  assert.equal(backup.parse(updated).tasks[1].important, true)
 })
