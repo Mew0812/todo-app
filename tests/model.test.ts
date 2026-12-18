@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addTask, backup, belongs, changeDate, fresh, futureDates, localDate, maintain, moveSomeday, moveTask, moveWithinDate, moveTomorrowToToday, offsetDate, preserveTomorrowMoves, restore, retention, updateTask, type Task } from '../src/data/model.ts'
+import { addTask, backup, belongs, changeDate, fresh, futureDates, localDate, maintain, moveSomeday, moveTask, moveWithinDate, moveTomorrowToToday, offsetDate, preserveTomorrowMoves, restore, retention, toggleTodayImportance, updateTask, type Task } from '../src/data/model.ts'
 
 const now = new Date('2026-11-19T11:00:00+09:00')
 const timestamp = now.toISOString()
@@ -77,14 +77,14 @@ test('overdue tasks roll forward, unscheduled and future tasks keep their dates'
   assert.equal(maintain(result, now), result)
 })
 
-test('completion and trash expire at the 30-day boundary', () => {
+test('completed tasks stay indefinitely while trash expires at 30 days', () => {
   const end = new Date(now.getTime() - retention).toISOString()
   const before = new Date(now.getTime() - retention + 1).toISOString()
   const result = maintain({ ...fresh(), tasks: [
     task('completed', { completed: true, completedAt: end }), task('deleted', { deletedAt: end }),
     task('recent-completed', { completed: true, completedAt: before }), task('recent-trash', { deletedAt: before }),
   ] }, now)
-  assert.deepEqual(result.tasks.map(row => row.id), ['recent-completed', 'recent-trash'])
+  assert.deepEqual(result.tasks.map(row => row.id), ['completed', 'recent-completed', 'recent-trash'])
 })
 
 test('restore retains original dates until active rollover', () => {
@@ -161,4 +161,21 @@ test('a legacy importance flag never changes manual order', () => {
   const updated = updateTask(data, 'second', row => ({ ...row, important: true }))
   assert.deepEqual(updated.tasks.map(row => row.order), [0, 1])
   assert.equal(backup.parse(updated).tasks[1].important, true)
+})
+
+test('today importance moves once within its own list and preserves saved flag and manual order', () => {
+  const data = { ...fresh(), tasks: [
+    task('a', { date: today, order: 0 }), task('b', { date: today, order: 1 }),
+    task('grouped', { date: today, groupId: 'g', order: 2 }),
+    task('future', { date: tomorrow, order: 3 }),
+  ] }
+  const starred = toggleTodayImportance(data, 'b', today)
+  const ids = (value: typeof data) => value.tasks.filter(row => belongs(row, '今日', today) && row.groupId === null)
+    .sort((a, b) => a.order - b.order).map(row => row.id)
+  assert.deepEqual(ids(starred), ['b', 'a'])
+  assert.equal(starred.tasks.find(row => row.id === 'b')?.important, true)
+  const moved = moveTask(starred, 'b', null)
+  assert.deepEqual(ids(moved), ['a', 'b'])
+  assert.deepEqual(ids(toggleTodayImportance(moved, 'b', today)), ['a', 'b'])
+  assert.equal(toggleTodayImportance(starred, 'future', today), starred)
 })

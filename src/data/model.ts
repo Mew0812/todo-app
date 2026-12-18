@@ -87,7 +87,7 @@ export function maintain(data: Data, now = new Date()): Data {
   const cutoff = now.getTime() - retention
   let changed = false
   const tasks = data.tasks.flatMap(task => {
-    const expiry = task.deletedAt ?? task.completedAt
+    const expiry = task.deletedAt
     if (expiry && Date.parse(expiry) <= cutoff) {
       changed = true
       return []
@@ -197,6 +197,15 @@ export function updateTask(data: Data, id: string, apply: (task: Task) => Task):
   if (!previous.someday && task.someday) return prependSomeday(data, task)
   if (previous.someday && !task.someday) task.order = data.tasks.reduce((max, row) => Math.max(max, row.order + 1), 0)
   return { ...data, tasks: data.tasks.map(row => row.id === id ? task : row) }
+}
+export function toggleTodayImportance(data: Data, id: string, today = localDate()): Data {
+  const task = data.tasks.find(row => row.id === id)
+  if (!task || !belongs(task, '今日', today)) return data
+  const updated = updateTask(data, id, row => ({ ...row, important: !row.important }))
+  if (task.important) return updated
+  const first = data.tasks.filter(row => row.groupId === task.groupId && belongs(row, '今日', today))
+    .sort((a, b) => a.order - b.order)[0]
+  return first.id === id ? updated : moveWithinDate(updated, id, today, first.id, task.groupId)
 }
 export function restore(task: Task, fromTrash = false): Task {
   return fromTrash ? { ...task, deletedAt: null } : { ...task, completed: false, completedAt: null }

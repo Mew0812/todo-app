@@ -3,16 +3,16 @@ import { ChevronRight, Download, Ellipsis, Plus, Upload } from 'lucide-react'
 import { Sheet } from '../components/Sheet'
 import { SortableRows } from '../components/SortableRows'
 import { colors, formatDate, localDate, type Data, type Task } from '../data/model'
-import { Card, HistoryRows, type Actions } from './Todo'
+import { Card, type Actions } from './Todo'
 import { AppIcon } from './AppIcon'
 
 type Group = Data['groups'][number]
 type Props = {
   data: Data; onClose: () => void; onGroups: (ids: string[]) => void
   onGroup: (id: string | null, patch: Partial<Group>) => Promise<string | undefined>
-  deleteGroup: (id: string) => void; completed: Task[]; trash: Task[]
+  deleteGroup: (id: string) => void; trash: Task[]
   undated: Task[]; taskActions: Actions
-  openTask: (task: Task) => void; restore: (task: Task, trash?: boolean) => void; purge: (task: Task) => void
+  restore: (task: Task, trash?: boolean) => void; purge: (task: Task) => void
   onExport: () => void; onImport: (file: File) => void
   cloudBackup: ReactNode
 }
@@ -88,10 +88,6 @@ export function Settings(props: Props) {
           {props.undated.map(task => <Card key={task.id} task={task} actions={props.taskActions} />)}
         </div>
       </details>}
-      <details><summary>完了履歴（{props.completed.length}件）</summary>
-        {props.completed.length ? <HistoryRows tasks={props.completed} onOpen={props.openTask} onRestore={props.restore} />
-          : <p className="muted">完了したタスクはありません</p>}
-      </details>
       <details><summary>ゴミ箱（{props.trash.length}件）</summary>
         {props.trash.length ? props.trash.map(task => <div key={task.id} className="history-row">
           <span className="trash-name">{task.title}</span>

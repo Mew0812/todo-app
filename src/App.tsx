@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { CalendarDays, CalendarRange, Check, Plus, Settings2, Sparkles } from 'lucide-react'
 import { useAddScroll } from './components/useAddScroll'
 import { useScreenSwipe } from './components/useScreenSwipe'
-import { addTask, belongs, changeDate, formatDate, iso, localDate, moveSomeday, moveTask, moveWithinDate, moveTomorrowToToday, nextMidnight, offsetDate, preserveTomorrowMoves, tabs, updateTask, restore as restoreTask, retention, colors,
+import { addTask, belongs, changeDate, formatDate, iso, localDate, moveSomeday, moveTask, moveWithinDate, moveTomorrowToToday, nextMidnight, offsetDate, preserveTomorrowMoves, tabs, toggleTodayImportance, updateTask, restore as restoreTask, retention, colors,
   type Data, type Tab, type Task } from './data/model'
 import { readBackup, update, type Change } from './data/storage'
 import { Settings } from './screens/Settings'
@@ -90,7 +90,7 @@ export default function App() {
   for (const row of Object.values(leaving)) {
     if (row.tab === tab && belongs(row.task, tab, today) && !visible.some(task => task.id === row.task.id)) visible.push(row.task)
   }
-  const todaysCompleted = completed.filter(task => !leaving[task.id] && localDate(new Date(task.completedAt!)) === today)
+  const visibleCompleted = completed.filter(task => !leaving[task.id])
   const remind = !backupDismissed && Date.now() - Date.parse(data.settings.lastBackup ?? data.settings.createdAt) >= retention
   function patch(id: string, apply: (task: Task) => Task) {
     return save(current => updateTask(current, id, apply))
@@ -188,6 +188,7 @@ export default function App() {
 
   const actions: Actions = {
     open: openTask, complete: task => leave(task, false), remove: task => leave(task, true),
+    importance: task => { void save(current => toggleTodayImportance(current, task.id)) },
   }
 
   return <div className="app">
@@ -201,7 +202,7 @@ export default function App() {
         <button className="icon-button" aria-label="案内を閉じる" onClick={() => setBackupDismissed(true)}>×</button></div>}
       <div key={tab} className={direction.current}>
         <Todo onDragState={swipe.onDragState} data={view} tab={tab} today={today} visible={visible}
-          completed={todaysCompleted} completedOpen={completedOpen} onCompletedToggle={setCompletedOpen}
+          completed={visibleCompleted} completedOpen={completedOpen} onCompletedToggle={setCompletedOpen}
           toggle={toggle} restore={restore} animations={animations}
           onAddDate={(date, anchor) => { addScroll.capture(anchor); setAdding({ date }) }}
           onMoveTomorrow={date => {
@@ -228,9 +229,9 @@ export default function App() {
           onClick={() => swipe.select(page)}><Icon size={21} aria-hidden="true" /><span>{page}</span></button>
       })}
     </nav>}
-    {settings && <Settings data={view} onClose={() => setSettings(false)} completed={completed} trash={trash}
+    {settings && <Settings data={view} onClose={() => setSettings(false)} trash={trash}
       undated={active.filter(task => task.date === null && !task.someday)} taskActions={actions}
-      onGroup={editGroup} openTask={openTask} restore={restore}
+      onGroup={editGroup} restore={restore}
       onGroups={ids => save(current => {
         const rank = new Map(ids.map((id, index) => [id, index]))
         return { ...current, groups: [...current.groups].sort((a, b) => (rank.get(a.id) ?? 99) - (rank.get(b.id) ?? 99)) }

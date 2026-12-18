@@ -62,6 +62,9 @@ svg { flex-shrink: 0; }
 .group-heading svg { margin-left: auto; color: var(--muted); margin-right: 7px; }
 .group-heading [aria-expanded="false"] svg { transform: rotate(-90deg); }
 .task-card { display: grid; grid-template-columns: 42px minmax(0, 1fr) 42px; align-items: center; min-height: 52px; padding: 2px 0; background: var(--panel); border: 1px solid var(--border); border-radius: 13px; }
+.task-card.with-importance { grid-template-columns: 42px minmax(0, 1fr) 42px 42px; }
+.task-card.important { background: #26231f; border-color: #44392a; }
+.star[aria-pressed="true"] { color: #f5cb62; }
 .task-copy { padding: 4px 0; min-width: 0; }
 .task-name { line-height: 1.4; }
 .text-button, .trash-name { text-align: left; overflow-wrap: anywhere; }

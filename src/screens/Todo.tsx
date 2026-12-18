@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { DndContext, DragOverlay, pointerWithin, rectIntersection, useDraggable, useDroppable,
   type CollisionDetection, type DragEndEvent } from '@dnd-kit/core'
-import { Check, ChevronDown, ListChecks, Trash2 } from 'lucide-react'
+import { Check, ChevronDown, ListChecks, Star, Trash2 } from 'lucide-react'
 import { formatDate, futureDates, offsetDate, todayPriority, type Data, type Tab, type Task } from '../data/model'
 import { useLongPressSensors } from '../components/SortableRows'
 
@@ -41,12 +41,12 @@ export function HistoryRows({ tasks, onOpen, onRestore, onRemove }:
 }
 
 export type Actions = {
-  open: (task: Task) => void; complete: (task: Task) => void; remove: (task: Task) => void
+  open: (task: Task) => void; complete: (task: Task) => void; remove: (task: Task) => void; importance: (task: Task) => void
 }
 
-export function Card({ task, actions, animation }: { task: Task; actions?: Actions; animation?: string }) {
+export function Card({ task, actions, animation, showImportance = false }: { task: Task; actions?: Actions; animation?: string; showImportance?: boolean }) {
   const progress = task.checklist.filter(item => item.checked).length
-  return <article className={`task-card ${animation ?? ''}`}>
+  return <article className={`task-card ${showImportance ? 'with-importance' : ''} ${showImportance && task.important ? 'important' : ''} ${animation ?? ''}`}>
     <button className="icon-button complete" aria-label="完了にする" tabIndex={actions ? 0 : -1}
       onClick={() => actions?.complete(task)}><span><Check size={13} /></span></button>
     <div className="task-copy">
@@ -54,13 +54,15 @@ export function Card({ task, actions, animation }: { task: Task; actions?: Actio
         onClick={() => actions?.open(task)}>{task.title}</button>
       {task.checklist.length > 0 && <div className="task-meta"><span><ListChecks size={15} />{progress}/{task.checklist.length}</span></div>}
     </div>
+    {showImportance && <button className="icon-button star" aria-label="重要" aria-pressed={task.important}
+      tabIndex={actions ? 0 : -1} onClick={() => actions?.importance(task)}><Star size={19} fill={task.important ? 'currentColor' : 'none'} /></button>}
     <button className="icon-button delete" aria-label="削除" tabIndex={actions ? 0 : -1}
       onClick={() => actions?.remove(task)}><Trash2 size={18} /></button>
   </article>
 }
 
-function DragCard({ task, actions, animation, destination, showTargets }:
-  { task: Task; actions: Actions; animation?: string; destination: Destination; showTargets: boolean }) {
+function DragCard({ task, actions, animation, destination, showTargets, showImportance }:
+  { task: Task; actions: Actions; animation?: string; destination: Destination; showTargets: boolean; showImportance: boolean }) {
   const { date, index } = destination
   const drag = useDraggable({ id: 'task:' + task.id, data: { task, date } })
   return <div className="drag-slot" id={'task-card-' + task.id}>
@@ -70,7 +72,7 @@ function DragCard({ task, actions, animation, destination, showTargets }:
       onKeyDown={event => { if (event.target === event.currentTarget) drag.listeners?.onKeyDown?.(event) }}
       onContextMenu={event => event.preventDefault()}
       onClick={event => { if (!(event.target as Element).closest('button')) actions.open(task) }}>
-      <Card task={task} actions={actions} animation={animation} />
+      <Card task={task} actions={actions} animation={animation} showImportance={showImportance} />
     </div>
     {showTargets && <>
       <DropZone id={'before:' + task.id} destination={destination} edge={index === 0 ? 'start' : undefined}
@@ -144,7 +146,7 @@ export function Todo({ data, tab, today, visible, completed, onAddDate, onMoveTo
     const { tasks } = target
     return <div className="task-list">
       {tasks.map((task, index) => <DragCard key={task.id} task={task} actions={actions}
-        destination={{ ...target, index }} animation={animations[task.id]} showTargets={Boolean(dragging)} />)}
+        destination={{ ...target, index }} animation={animations[task.id]} showTargets={Boolean(dragging)} showImportance={tab === '今日'} />)}
     </div>
   }
 
@@ -212,12 +214,12 @@ export function Todo({ data, tab, today, visible, completed, onAddDate, onMoveTo
         ? taskList({ groupId: null, index: 0, tasks: sortTasks(visible.slice()), collapsed: false })
         : todayList()}
       <DragOverlay dropAnimation={{ duration: 200, easing: 'ease-out' }}>
-        {dragging && <div className="floating-card" aria-hidden="true"><Card task={dragging} /></div>}
+        {dragging && <div className="floating-card" aria-hidden="true"><Card task={dragging} showImportance={tab === '今日'} /></div>}
       </DragOverlay>
     </DndContext>
     {tab === '今日' && completed.length > 0 && <details className="today-completed" open={completedOpen}
       onToggle={event => onCompletedToggle(event.currentTarget.open)}>
-      <summary>今日の完了済み（{completed.length}件）</summary>
+      <summary>完了済み（{completed.length}件）</summary>
       <HistoryRows tasks={completed} onOpen={actions.open} onRestore={restore} onRemove={actions.remove} />
     </details>}
   </>
