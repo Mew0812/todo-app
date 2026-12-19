@@ -75,8 +75,9 @@ export function futureDates(today: string) {
   for (let date = start; date <= end; date = offsetDate(date, 1)) dates.push(date)
   return dates
 }
+const dateFormatter = new Intl.DateTimeFormat('ja-JP', { month: 'numeric', day: 'numeric', weekday: 'short' })
 export const formatDate = (value: string | null) => value
-  ? new Intl.DateTimeFormat('ja-JP', { month: 'numeric', day: 'numeric', weekday: 'short' }).format(parseDate(value))
+  ? dateFormatter.format(parseDate(value))
   : '日付未設定'
 export function maintain(data: Data, now = new Date()): Data {
   if ('sort' in data.settings) {
@@ -100,11 +101,11 @@ export function maintain(data: Data, now = new Date()): Data {
   })
   return changed ? { ...data, tasks } : data
 }
-export function belongs(task: Task, tab: Tab, today: string) {
+export function belongs(task: Task, tab: Tab, today: string, rangeEnd?: string) {
   if (task.completed || task.deletedAt) return false
   if (tab === '将来') return task.someday === true
   if (task.someday || !task.date) return false
-  return tab === '今日' ? task.date === today : task.date > today && task.date <= futureRange(today).end
+  return tab === '今日' ? task.date === today : task.date > today && task.date <= (rangeEnd ?? futureRange(today).end)
 }
 
 export function moveTomorrowToToday(data: Data, now = new Date()): Data {

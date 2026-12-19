@@ -13,7 +13,7 @@ type Props = {
   deleteGroup: (id: string) => void; trash: Task[]
   undated: Task[]; taskActions: Actions
   restore: (task: Task, trash?: boolean) => void; purge: (task: Task) => void
-  onExport: () => void; onImport: (file: File) => void
+  onExport: () => void; onRecovery: () => void; onImport: (file: File) => void
   cloudBackup: ReactNode
 }
 
@@ -90,7 +90,7 @@ export function Settings(props: Props) {
       </details>}
       <details><summary>ゴミ箱（{props.trash.length}件）</summary>
         {props.trash.length ? props.trash.map(task => <div key={task.id} className="history-row">
-          <span className="trash-name">{task.title}</span>
+          <span className="trash-name">{task.title}<time dateTime={task.deletedAt!}>{localDate(new Date(task.deletedAt!))}</time></span>
           <button className="soft" onClick={() => props.restore(task, true)}>戻す</button>
           <button className="danger" onClick={() => {
             if (confirm('このタスクを完全に削除しますか？')) props.purge(task)
@@ -104,6 +104,7 @@ export function Settings(props: Props) {
         <div className="backup-buttons">
           <button className="soft" onClick={props.onExport}><Download size={17} />エクスポート</button>
           <button className="soft" onClick={() => input.current?.click()}><Upload size={17} />インポート</button>
+          <button className="soft" onClick={props.onRecovery}><Download size={17} />JSON復元前のデータを保存</button>
           <input ref={input} hidden type="file" accept=".json,application/json" onChange={event => {
             const file = event.target.files?.[0]
             if (file) props.onImport(file)

@@ -117,6 +117,7 @@ test('future headings list every date and allow quick-add with an editable, requ
   await expect(button(page, 'タスクを追加')).toBeVisible()
   await swipeTo(page, '明日以降')
   await expect(button(page, 'タスクを追加')).toHaveCount(0)
+  await expect(page.locator('.page-title span')).toHaveCount(0)
   await expect(page.locator('.date-section')).toHaveCount(dates.length)
   expect(await page.locator('.date-section').evaluateAll(rows => rows.map(row => row.getAttribute('data-date')))).toEqual(dates)
   const section = (date: string) => page.locator(`[data-date="${date}"]`)
@@ -194,7 +195,7 @@ test('completed rows move to trash without a notification at a narrow iPhone wid
   await card(page, name).getByRole('button', { name: '完了にする' }).click()
   await page.getByText('完了済み（1件）').tap()
   const row = page.locator('.today-completed .history-row')
-  await expect(row.getByRole('button')).toHaveText([name, '戻す', '削除'])
+  await expect(row.getByRole('button')).toHaveText([name + localDate(), '戻す', '削除'])
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   const restore = (await row.getByRole('button', { name: '戻す' }).boundingBox())!
   const remove = (await row.getByRole('button', { name: '削除' }).boundingBox())!
@@ -273,12 +274,11 @@ test('new Today tasks lead the list with their group intact', async ({ page }) =
 async function overshoot(page: Page, source: string, edge: string, side: 'before' | 'after') {
   await expect(page.locator('.floating-card')).toHaveCount(0)
   const from = (await card(page, source).boundingBox())!
-  const to = (await card(page, edge).boundingBox())!
   const x = from.x + from.width / 2
   await page.mouse.move(x, from.y + 20)
   await page.mouse.down()
   await expect(page.locator('.floating-card')).toBeVisible()
-  await page.mouse.move(x, side === 'before' ? Math.max(4, to.y - 54) : to.y + to.height + 54)
+  await page.mouse.move(3, side === 'before' ? 2 : page.viewportSize()!.height - 2)
   await expect(page.locator('.drag-slot').filter({ has: button(page, edge) })
     .locator('.target-' + side + ' .drop-line')).toBeVisible()
   await page.mouse.up()
@@ -342,7 +342,7 @@ test('date shortcuts stay in the detail sheet and follow the new date across New
   await page.getByRole('navigation').getByRole('button', { name: '明日以降' }).click()
   await expect(page.locator('[data-date="2026-12-31"]')).toHaveCount(0)
   const tomorrow = page.locator('[data-date="2027-01-01"]')
-  await expect(tomorrow.getByRole('button', { name: '今日へ移動' })).toHaveCSS('top', '-6px')
+  await expect(tomorrow.getByRole('button', { name: '今日へ移動' })).toHaveCSS('top', '-10px')
   await expect(tomorrow.getByRole('button', { name: '年始の予定' })).toHaveCount(1)
 })
 
@@ -822,7 +822,10 @@ test('legacy group-less tasks stay visible and can be reordered and moved in bot
     await expect(page.locator('.floating-card')).toBeVisible()
     const to = (await destination.boundingBox())!
     await page.mouse.move(to.x + 15, to.y + to.height * fraction)
-    await expect(page.locator('.drop-line')).toBeVisible()
+    const line = fraction < .5
+      ? destination.locator('..').locator('..').locator('.target-before .drop-line')
+      : destination.locator('.drop-line')
+    await expect(line).toBeVisible()
     await page.mouse.up()
     await expect(page.locator('.floating-card')).toHaveCount(0)
   }
@@ -859,6 +862,10 @@ test('backup is downloadable and import replaces atomically after validation', a
   await input.setInputFiles((await file.path())!)
   await expect(page.locator('.toast')).toContainText('復元しました')
   await expect(card(page, 'あとで追加')).toHaveCount(0)
+  await button(page, '閉じる').click()
+  const recovery = page.waitForEvent('download')
+  await button(page, 'JSON復元前のデータを保存').click()
+  expect((await recovery).suggestedFilename()).toBe('mytodo-before-import.json')
   await expect(card(page, 'バックアップ対象')).toHaveCount(1)
 })
 

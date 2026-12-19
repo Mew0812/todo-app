@@ -7,6 +7,7 @@ function open() {
     request.onupgradeneeded = () => request.result.createObjectStore('data')
     request.onsuccess = () => {
       const database = request.result
+      database.onclose = () => { connection = undefined }
       database.onversionchange = () => { database.close(); connection = undefined }
       resolve(database)
     }
@@ -18,7 +19,7 @@ function open() {
 export type Change = (data: Data) => Data
 
 // Read, modify and write under the same transaction, including across tabs.
-export async function update(change: Change = data => data): Promise<Data> {
+export async function update(change?: Change, snapshotKey?: string): Promise<Data> {
   const database = await open()
   return new Promise((resolve, reject) => {
     const transaction = database.transaction('data', 'readwrite')
@@ -29,7 +30,14 @@ export async function update(change: Change = data => data): Promise<Data> {
     request.onsuccess = () => {
       try {
         const previous = request.result as Data | undefined
-        next = maintain(change(maintain(previous ?? fresh())))
+        if (previous === null) throw new Error('端末データを確認できません。')
+        const current = maintain(previous === undefined ? fresh() : previous)
+        const changed = change ? change(current) : current
+        next = changed === current ? current : maintain(changed)
+        if (snapshotKey) {
+          if (!previous) throw new Error('復元前のデータを確認できません。')
+          store.put(previous, snapshotKey)
+        }
         if (next !== previous) store.put(next, 'current')
       } catch (caught) {
         error = caught
@@ -40,6 +48,8 @@ export async function update(change: Change = data => data): Promise<Data> {
     transaction.onabort = () => reject(error ?? transaction.error)
   })
 }
+
+export const jsonRecoveryKey = 'json:before-restore'
 
 export function readBackup(contents: string) {
   return backup.parse(JSON.parse(contents))

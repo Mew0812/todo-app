@@ -10,15 +10,17 @@ export function AddTask({ tab, today, initialDate, groups, onClose, onAdd }:
   const future = tab === '明日以降'
   const someday = tab === '将来'
   const [busy, setBusy] = useState(false)
+  const submitting = useRef(false)
   const minimum = future ? offsetDate(today, 1) : today
   return <Sheet title="タスクを追加" compact onClose={onClose}>
     <form className="form-stack" onSubmit={async event => {
       event.preventDefault()
-      if (busy) return
+      if (submitting.current) return
       const form = new FormData(event.currentTarget)
       const title = String(form.get('title')).trim()
       const date = someday ? null : String(form.get('date') ?? '')
       if (!title || (!someday && (!date || date < minimum))) return
+      submitting.current = true
       setBusy(true)
       const now = iso()
       const success = await onAdd({
@@ -30,7 +32,10 @@ export function AddTask({ tab, today, initialDate, groups, onClose, onAdd }:
       if (success) {
         if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
         onClose()
-      } else setBusy(false)
+      } else {
+        submitting.current = false
+        setBusy(false)
+      }
     }}>
       <label>タスク名<input name="title" placeholder="やることを入力" required
         data-sheet-autofocus={!future || initialDate ? '' : undefined} enterKeyHint="done" /></label>
@@ -60,9 +65,28 @@ export function TaskDetail({ task, today, groupName, onClose, onSave }:
   const listInput = useRef<HTMLInputElement>(null)
   const readOnly = draft.completed
   const showToday = draft.someday || !draft.date || draft.date > today
+  const pendingEdits = useRef(new Map<keyof Task, Partial<Task>>())
+  async function saveEdit(patch: Partial<Task>) {
+    const keys = Object.keys(patch) as (keyof Task)[]
+    for (const key of keys) pendingEdits.current.set(key, patch)
+    if (await onSave(patch)) {
+      for (const key of keys) {
+        if (pendingEdits.current.get(key) === patch) pendingEdits.current.delete(key)
+      }
+    }
+  }
+  async function closeDetail() {
+    if (picker) { setPicker(false); return }
+    if (pendingEdits.current.size) {
+      const retry = Object.assign({}, ...pendingEdits.current.values())
+      await saveEdit(retry)
+      if (pendingEdits.current.size) return
+    }
+    onClose()
+  }
   function edit(patch: Partial<Task>) {
     setDraft(current => ({ ...current, ...patch }))
-    onSave(patch)
+    void saveEdit(patch)
   }
   async function schedule(date: string | null) {
     if (readOnly || changingDate || (date !== null && date < localDate())) return
@@ -71,7 +95,7 @@ export function TaskDetail({ task, today, groupName, onClose, onSave }:
     if (await onSave(patch)) setDraft(current => ({ ...current, ...patch }))
     setChangingDate(false)
   }
-  return <Sheet title="タスクの詳細" onClose={picker ? () => setPicker(false) : onClose}>
+  return <Sheet title="タスクの詳細" onClose={closeDetail}>
     <div className="form-stack detail-fields">
       <label>タスク名<input value={name} readOnly={readOnly} enterKeyHint="done" onBlur={() => setName(draft.title)}
         onChange={event => {

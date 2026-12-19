@@ -1,8 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { DndContext, DragOverlay, pointerWithin, rectIntersection, useDraggable, useDroppable,
   type CollisionDetection, type DragEndEvent } from '@dnd-kit/core'
 import { Check, ChevronDown, ListChecks, Star, Trash2 } from 'lucide-react'
-import { formatDate, futureDates, offsetDate, todayPriority, type Data, type Tab, type Task } from '../data/model'
+import { formatDate, futureDates, localDate, offsetDate, todayPriority, type Data, type Tab, type Task } from '../data/model'
 import { useLongPressSensors } from '../components/SortableRows'
 
 type Destination = {
@@ -15,7 +15,11 @@ const collision: CollisionDetection = args => {
   const options = { ...args, droppableContainers: valid }
   const pointer = args.pointerCoordinates
   if (!pointer) return rectIntersection(options)
-  const hits = pointerWithin(options)
+  // Project side margins onto the list, keeping the pointer's vertical position.
+  const bounds = valid.map(zone => args.droppableRects.get(zone.id)).find(rect => rect && rect.width > 0)
+  if (!bounds) return []
+  const x = Math.max(bounds.left, Math.min(pointer.x, bounds.right))
+  const hits = pointerWithin({ ...options, pointerCoordinates: { x, y: pointer.y } })
   if (hits.length) return hits
 
   // Keep a vertical overshoot attached to the nearest end of a visible list.
@@ -24,7 +28,7 @@ const collision: CollisionDetection = args => {
   for (const container of valid) {
     const target = container.data.current
     const rect = args.droppableRects.get(container.id)
-    if (!target?.edge || !rect || pointer.x < rect.left || pointer.x > rect.right) continue
+    if (!target?.edge || !rect) continue
     const distance = target.edge === 'start' ? rect.top - pointer.y : pointer.y - rect.bottom
     if (distance >= 0 && (!closest || distance < closest.distance)) closest = { id: container.id, distance }
   }
@@ -34,7 +38,7 @@ const collision: CollisionDetection = args => {
 export function HistoryRows({ tasks, onOpen, onRestore, onRemove }:
   { tasks: Task[]; onOpen: (task: Task) => void; onRestore: (task: Task) => void; onRemove?: (task: Task) => void }) {
   return <div className="history-list">{tasks.map(task => <div className="history-row" key={task.id}>
-    <button className="text-button" onClick={() => onOpen(task)}>{task.title}</button>
+    <button className="text-button" onClick={() => onOpen(task)} aria-label={task.title}>{task.title}<time dateTime={task.completedAt!}>{localDate(new Date(task.completedAt!))}</time></button>
     <button className="soft" onClick={() => onRestore(task)}>戻す</button>
     {onRemove && <button className="danger" onClick={() => onRemove(task)}>削除</button>}
   </div>)}</div>
@@ -105,6 +109,33 @@ export function Todo({ data, tab, today, visible, completed, onAddDate, onMoveTo
   const sensors = useLongPressSensors()
   const groups = data.groups
   const future = tab === '明日以降'
+  const dates = useMemo(() => future ? futureDates(today) : [], [future, today])
+  const byDate = useMemo(() => {
+    const result = new Map<string, Task[]>()
+    if (future) for (const task of visible) {
+      if (!task.date) continue
+      const rows = result.get(task.date) ?? []
+      rows.push(task)
+      result.set(task.date, rows)
+    }
+    for (const rows of result.values()) rows.sort((a, b) => a.order - b.order)
+    return result
+  }, [future, visible])
+  const [dragSession, setDragSession] = useState(0)
+  useEffect(() => {
+    if (!dragging) return
+    function cancel() {
+      reset()
+      setDragSession(value => value + 1)
+    }
+    function visibility() { if (document.hidden) cancel() }
+    window.addEventListener('blur', cancel)
+    document.addEventListener('visibilitychange', visibility)
+    return () => {
+      window.removeEventListener('blur', cancel)
+      document.removeEventListener('visibilitychange', visibility)
+    }
+  }, [dragging])
 
   useEffect(() => {
     if (!dragging || !destination?.collapsed) return
@@ -185,7 +216,7 @@ export function Todo({ data, tab, today, visible, completed, onAddDate, onMoveTo
       <span className="empty-icon"><Check size={27} /></span>
       <p>{tab === '将来' ? '将来のタスクはありません' : '今日のタスクはありません'}</p>
     </div>}
-    <DndContext sensors={sensors} collisionDetection={collision} onDragEnd={finish} onDragCancel={reset}
+    <DndContext key={dragSession} sensors={sensors} collisionDetection={collision} onDragEnd={finish} onDragCancel={reset}
       autoScroll={{ threshold: { x: 0, y: 0.16 }, acceleration: 14 }}
       onDragStart={({ active }) => {
         onDragState(true)
@@ -194,8 +225,8 @@ export function Todo({ data, tab, today, visible, completed, onAddDate, onMoveTo
       onDragOver={({ over }) => {
         setDestination(over?.data.current as Destination ?? null)
       }}>
-      {future ? futureDates(today).map(date => {
-        const tasks = sortTasks(visible.filter(task => task.date === date))
+      {future ? dates.map(date => {
+        const tasks = byDate.get(date) ?? []
         const target = { date, groupId: null, tasks, index: 0, collapsed: false }
         return <section className="date-section" key={date} data-date={date}>
           <DropZone id={'date:' + date} destination={target} className="date-target date-header">

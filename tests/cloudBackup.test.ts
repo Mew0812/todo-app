@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import 'fake-indexeddb/auto'
 import { CloudBackup, DAY, validCloudData, type CloudMeta, type CloudRow } from '../src/cloud/cloudBackup.ts'
 import { fresh, iso, type Data } from '../src/data/model.ts'
-import { readLocalValue, restoreCloud, update } from '../src/data/storage.ts'
+import { jsonRecoveryKey, readLocalValue, restoreCloud, update } from '../src/data/storage.ts'
 
 function sample(title: string): Data {
   const data = fresh()
@@ -148,4 +148,13 @@ test('SQL scopes every table operation to todo and the caller; pruning caps hist
   assert.match(sql, /if not public\.todo_prune_backups\(v_saved\.id, v_user\)/)
   assert.match(sql, /v_latest\.id is distinct from p_expected_id/)
   assert.match(sql, /auth\.uid\(\)/)
+})
+
+test('JSON restore commits the previous snapshot atomically and failed writes keep both records', async () => {
+  const original = await update(() => sample('元のデータ'))
+  const imported = await update(() => sample('復元先'), jsonRecoveryKey)
+  assert.deepEqual(await readLocalValue(jsonRecoveryKey), original)
+  await assert.rejects(update(data => ({ ...data, invalid: () => {} }), jsonRecoveryKey))
+  assert.deepEqual(await readLocalValue('current'), imported)
+  assert.deepEqual(await readLocalValue(jsonRecoveryKey), original)
 })

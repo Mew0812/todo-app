@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { CalendarDays, CalendarRange, Check, Plus, Settings2, Sparkles } from 'lucide-react'
 import { useAddScroll } from './components/useAddScroll'
 import { useScreenSwipe } from './components/useScreenSwipe'
-import { addTask, belongs, changeDate, formatDate, iso, localDate, moveSomeday, moveTask, moveWithinDate, moveTomorrowToToday, nextMidnight, offsetDate, preserveTomorrowMoves, tabs, toggleTodayImportance, updateTask, restore as restoreTask, retention, colors,
+import { addTask, belongs, changeDate, formatDate, futureRange, iso, localDate, moveSomeday, moveTask, moveWithinDate, moveTomorrowToToday, nextMidnight, offsetDate, preserveTomorrowMoves, tabs, toggleTodayImportance, updateTask, restore as restoreTask, retention, colors,
   type Data, type Tab, type Task } from './data/model'
-import { readBackup, update, type Change } from './data/storage'
+import { jsonRecoveryKey, readLocalValue, readBackup, update, type Change } from './data/storage'
 import { Settings } from './screens/Settings'
 import { useCloudBackup } from './cloud/useCloudBackup'
 import { CloudBackupPanel } from './cloud/CloudBackupPanel'
@@ -42,12 +42,13 @@ export default function App() {
     direction.current = tabs.indexOf(next) < tabs.indexOf(tab) ? 'today-content' : 'future-content'
     setTab(next)
   })
+  const animationTimers = useRef(new Map<string, number>())
   const undoTimer = useRef<number>(undefined)
   const refreshRef = useRef<() => void>(() => {})
 
-  async function save(change?: Change) {
+  async function save(change?: Change, snapshotKey?: string) {
     try {
-      const next = await update(change)
+      const next = await update(change, snapshotKey)
       setData(next)
       setToday(localDate())
       setError('')
@@ -60,19 +61,25 @@ export default function App() {
   refreshRef.current = () => { void save() }
   useEffect(() => {
     let midnight: number
+    let lastDay = localDate()
     const refresh = () => {
+      lastDay = localDate()
       if (!document.hidden) refreshRef.current()
       window.clearTimeout(midnight)
       midnight = window.setTimeout(refresh, Math.max(1, nextMidnight() - Date.now()))
     }
     refresh()
-    const timer = window.setInterval(refresh, 30_000)
+    const timer = window.setInterval(() => {
+      const day = localDate()
+      if (lastDay !== day) refresh()
+    }, 30_000)
     window.addEventListener('pageshow', refresh)
     document.addEventListener('visibilitychange', refresh)
     return () => {
       clearInterval(timer)
       clearTimeout(midnight)
       clearTimeout(undoTimer.current)
+      for (const timeout of animationTimers.current.values()) clearTimeout(timeout)
       window.removeEventListener('pageshow', refresh)
       document.removeEventListener('visibilitychange', refresh)
     }
@@ -86,7 +93,8 @@ export default function App() {
   const completed = view.tasks.filter(task => !task.deletedAt && task.completed)
     .sort((a, b) => newest(a.completedAt, b.completedAt))
   const trash = view.tasks.filter(task => task.deletedAt).sort((a, b) => newest(a.deletedAt, b.deletedAt))
-  const visible = active.filter(task => belongs(task, tab, today))
+  const rangeEnd = tab === '明日以降' ? futureRange(today).end : undefined
+  const visible = active.filter(task => belongs(task, tab, today, rangeEnd))
   for (const row of Object.values(leaving)) {
     if (row.tab === tab && belongs(row.task, tab, today) && !visible.some(task => task.id === row.task.id)) visible.push(row.task)
   }
@@ -97,12 +105,17 @@ export default function App() {
   }
   function animate(id: string, name: 'entering' | 'leaving') {
     setAnimations(current => ({ ...current, [id]: name }))
-    window.setTimeout(() => setAnimations(current => {
-      if (current[id] !== name) return current
-      const next = { ...current }
-      delete next[id]
-      return next
-    }), 220)
+    clearTimeout(animationTimers.current.get(id))
+    const timer = window.setTimeout(() => {
+      animationTimers.current.delete(id)
+      setAnimations(current => {
+        if (current[id] !== name) return current
+        const next = { ...current }
+        delete next[id]
+        return next
+      })
+    }, 220)
+    animationTimers.current.set(id, timer)
   }
   async function leave(task: Task, remove: boolean) {
     if (leaving[task.id]) return
@@ -156,10 +169,22 @@ export default function App() {
   async function exportData() {
     const saved = await save(current => ({ ...current, settings: { ...current.settings, lastBackup: iso() } }))
     if (!saved) return
+    download(saved, 'mytodo-' + today + '.json')
+  }
+  async function exportRecovery() {
+    try {
+      const recovery = await readLocalValue<Data>(jsonRecoveryKey)
+      if (recovery) download(recovery, 'mytodo-before-import.json')
+      else setMessage('JSON復元前の退避データはありません。')
+    } catch {
+      setError('退避データの読み込みに失敗しました。')
+    }
+  }
+  function download(saved: Data, filename: string) {
     const url = URL.createObjectURL(new Blob([JSON.stringify(saved, null, 2)], { type: 'application/json' }))
     const anchor = document.createElement('a')
     anchor.href = url
-    anchor.download = 'mytodo-' + today + '.json'
+    anchor.download = filename
     document.body.append(anchor)
     anchor.click()
     anchor.remove()
@@ -169,7 +194,7 @@ export default function App() {
     try {
       const imported = readBackup(await file.text())
       if (!confirm('現在のタスク・グループ・設定をすべてバックアップの内容で置き換えますか？')) return
-      if (await save(current => preserveTomorrowMoves(current, imported))) {
+      if (await save(current => preserveTomorrowMoves(current, imported), jsonRecoveryKey)) {
         resetAfterRestore()
         setMessage('バックアップを復元しました')
       }
@@ -197,7 +222,7 @@ export default function App() {
       <button className="icon-button settings-button" aria-label="設定" onClick={() => setSettings(true)}><Settings2 size={20} /></button>
     </header>
     <main {...swipe.handlers} className={tab === '明日以降' ? 'main main-future' : 'main'}>
-      <div className="page-title"><h1>{tab}</h1>{tab !== '将来' && <span>{formatDate(today)}</span>}</div>
+      <div className="page-title"><h1>{tab}</h1>{tab === '今日' && <span>{formatDate(today)}</span>}</div>
       {remind && <div className="backup-reminder"><button onClick={() => setSettings(true)}>JSONバックアップを保存する</button>
         <button className="icon-button" aria-label="案内を閉じる" onClick={() => setBackupDismissed(true)}>×</button></div>}
       <div key={tab} className={direction.current}>
@@ -247,7 +272,7 @@ export default function App() {
         }
       })}
       purge={task => save(current => ({ ...current, tasks: current.tasks.filter(row => row.id !== task.id || !row.deletedAt) }))}
-      onExport={exportData} onImport={importData}
+      onExport={exportData} onRecovery={exportRecovery} onImport={importData}
       cloudBackup={<CloudBackupPanel key={cloud.user?.id ?? 'guest'} cloud={cloud} />} />}
     {adding && <AddTask tab={tab} today={today} initialDate={adding.date} groups={data.groups} onClose={() => setAdding(undefined)}
       onAdd={async task => {
