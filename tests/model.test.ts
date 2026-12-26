@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addTask, backup, belongs, changeDate, fresh, futureDates, localDate, maintain, moveSomeday, moveTask, moveWithinDate, moveTomorrowToToday, offsetDate, preserveTomorrowMoves, restore, retention, toggleTodayImportance, updateTask, type Task } from '../src/data/model.ts'
+import { addTask, backup, belongs, changeDate, fresh, futureDates, localDate, maintain, moveSomeday, moveTask, moveWithinDate, moveTomorrowToToday, offsetDate, preserveTomorrowMoves, restore, retention, toggleImportance, updateTask, type Task } from '../src/data/model.ts'
 
 const now = new Date('2026-11-19T11:00:00+09:00')
 const timestamp = now.toISOString()
@@ -163,19 +163,20 @@ test('a legacy importance flag never changes manual order', () => {
   assert.equal(backup.parse(updated).tasks[1].important, true)
 })
 
-test('today importance moves once within its own list and preserves saved flag and manual order', () => {
+test('importance only changes the flag and timestamp for scheduled tasks', () => {
   const data = { ...fresh(), tasks: [
     task('a', { date: today, order: 0 }), task('b', { date: today, order: 1 }),
     task('grouped', { date: today, groupId: 'g', order: 2 }),
     task('future', { date: tomorrow, order: 3 }),
   ] }
-  const starred = toggleTodayImportance(data, 'b', today)
-  const ids = (value: typeof data) => value.tasks.filter(row => belongs(row, '今日', today) && row.groupId === null)
-    .sort((a, b) => a.order - b.order).map(row => row.id)
-  assert.deepEqual(ids(starred), ['b', 'a'])
-  assert.equal(starred.tasks.find(row => row.id === 'b')?.important, true)
-  const moved = moveTask(starred, 'b', null)
-  assert.deepEqual(ids(moved), ['a', 'b'])
-  assert.deepEqual(ids(toggleTodayImportance(moved, 'b', today)), ['a', 'b'])
-  assert.equal(toggleTodayImportance(starred, 'future', today), starred)
+  for (const id of ['b', 'grouped', 'future']) {
+    const starred = toggleImportance(data, id)
+    const cleared = toggleImportance(starred, id)
+    for (const [index, row] of data.tasks.entries()) {
+      for (const result of [starred, cleared]) {
+        const actual = result.tasks[index]
+        assert.deepEqual(actual, { ...row, important: row.id === id && result === starred, updatedAt: actual.updatedAt })
+      }
+    }
+  }
 })

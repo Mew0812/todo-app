@@ -297,6 +297,8 @@ test('dragging beyond both ends of Today preserves manual order across editing a
   await expect(star).toHaveAttribute('aria-pressed', 'true')
   await expect(card(page, '先に追加')).toHaveClass(/important/)
   await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(names).toHaveText(['後で追加', '先に追加'])
+  await overshoot(page, '先に追加', '後で追加', 'before')
   await expect(names).toHaveText(['先に追加', '後で追加'])
   await overshoot(page, '先に追加', '後で追加', 'after')
   await expect(names).toHaveText(['後で追加', '先に追加'])
@@ -572,7 +574,7 @@ test('add details disclosure preserves focused form fields through a keyboard vi
   })
   await swipeTo(page, '明日以降')
   await expect(card(page, '詳細を入力するタスク').getByRole('button', { name: '重要' }))
-    .toHaveCount(0)
+    .toHaveAttribute('aria-pressed', 'false')
 })
 
 test('version 1 backup preserves undated tasks, sorting settings, and dates outside the range', async ({ page }) => {
@@ -904,4 +906,34 @@ test('completion history survives midnight, old backup restoration and restart',
   await expect(card(page, '以前の完了履歴').getByRole('button', { name: '重要' })).toHaveAttribute('aria-pressed', 'true')
   await page.getByRole('navigation').getByRole('button', { name: '明日以降' }).click()
   await expect(page.getByRole('button', { name: '重要' })).toHaveCount(0)
+})
+
+test('future stars preserve scroll and the order within a date', async ({ page }) => {
+  await page.goto('/')
+  await swipeTo(page, '明日以降')
+  const section = page.locator('.date-section').nth(15)
+  for (const title of ['先の予定', '次の予定']) {
+    await section.locator('h2 button').click()
+    await page.getByLabel('タスク名').fill(title)
+    await button(page, '追加').click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  }
+  // Allow the add sheet to restore its anchor before positioning the list.
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+  await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))))
+  await section.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+  const y = await page.evaluate(() => scrollY)
+  expect(y).toBeGreaterThan(0)
+  const star = card(page, '次の予定').getByRole('button', { name: '重要' })
+  for (const pressed of [true, false, true]) {
+    const box = (await star.boundingBox())!
+    await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+    await expect(star).toHaveAttribute('aria-pressed', String(pressed))
+    await expect(section.locator('.task-name')).toHaveText(['先の予定', '次の予定'])
+    expect(await page.evaluate(() => scrollY)).toBe(y)
+  }
+  await page.reload()
+  await swipeTo(page, '明日以降')
+  await expect(star).toHaveAttribute('aria-pressed', 'true')
+  await expect(section.locator('.task-name')).toHaveText(['先の予定', '次の予定'])
 })

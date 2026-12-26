@@ -177,7 +177,7 @@ export function Todo({ data, tab, today, visible, completed, onAddDate, onMoveTo
     const { tasks } = target
     return <div className="task-list">
       {tasks.map((task, index) => <DragCard key={task.id} task={task} actions={actions}
-        destination={{ ...target, index }} animation={animations[task.id]} showTargets={Boolean(dragging)} showImportance={tab === '今日'} />)}
+        destination={{ ...target, index }} animation={animations[task.id]} showTargets={Boolean(dragging)} showImportance={tab !== '将来'} />)}
     </div>
   }
 
@@ -245,7 +245,7 @@ export function Todo({ data, tab, today, visible, completed, onAddDate, onMoveTo
         ? taskList({ groupId: null, index: 0, tasks: sortTasks(visible.slice()), collapsed: false })
         : todayList()}
       <DragOverlay dropAnimation={{ duration: 200, easing: 'ease-out' }}>
-        {dragging && <div className="floating-card" aria-hidden="true"><Card task={dragging} showImportance={tab === '今日'} /></div>}
+        {dragging && <div className="floating-card" aria-hidden="true"><Card task={dragging} showImportance={tab !== '将来'} /></div>}
       </DragOverlay>
     </DndContext>
     {tab === '今日' && completed.length > 0 && <details className="today-completed" open={completedOpen}

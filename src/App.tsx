@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { CalendarDays, CalendarRange, Check, Plus, Settings2, Sparkles } from 'lucide-react'
 import { useAddScroll } from './components/useAddScroll'
 import { useScreenSwipe } from './components/useScreenSwipe'
-import { addTask, belongs, changeDate, formatDate, futureRange, iso, localDate, moveSomeday, moveTask, moveWithinDate, moveTomorrowToToday, nextMidnight, offsetDate, preserveTomorrowMoves, tabs, toggleTodayImportance, updateTask, restore as restoreTask, retention, colors,
+import { addTask, belongs, changeDate, formatDate, futureRange, iso, localDate, moveSomeday, moveTask, moveWithinDate, moveTomorrowToToday, nextMidnight, offsetDate, preserveTomorrowMoves, tabs, toggleImportance, updateTask, restore as restoreTask, retention, colors,
   type Data, type Tab, type Task } from './data/model'
 import { jsonRecoveryKey, readLocalValue, readBackup, update, type Change } from './data/storage'
 import { Settings } from './screens/Settings'
@@ -213,7 +213,7 @@ export default function App() {
 
   const actions: Actions = {
     open: openTask, complete: task => leave(task, false), remove: task => leave(task, true),
-    importance: task => { void save(current => toggleTodayImportance(current, task.id)) },
+    importance: task => { void save(current => toggleImportance(current, task.id)) },
   }
 
   return <div className="app">
