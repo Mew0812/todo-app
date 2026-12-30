@@ -15,6 +15,10 @@ type Props = {
 
 export function Settings(props: Props) {
   const { data } = props
+  const deleted = data.tasks.flatMap(task => task.deletedAt ? [] : task.checklist
+    .filter(item => item.deletedAt).map(item => ({ task, item })))
+    .sort((a, b) => b.item.deletedAt!.localeCompare(a.item.deletedAt!))
+  const count = props.trash.length + deleted.length
   const input = useRef<HTMLInputElement>(null)
   const [editingIcon, setEditingIcon] = useState(false)
   if (editingIcon) return <AppIcon key="app-icon" onBack={() => setEditingIcon(false)} />
@@ -29,14 +33,23 @@ export function Settings(props: Props) {
           {props.undated.map(task => <Card key={task.id} task={task} actions={props.taskActions} />)}
         </div>
       </details>}
-      <details><summary>ゴミ箱（{props.trash.length}件）</summary>
-        {props.trash.length ? props.trash.map(task => <div key={task.id} className="history-row">
+      <details><summary>ゴミ箱（{count}件）</summary>
+        {props.trash.map(task => <div key={task.id} className="history-row">
           <span className="trash-name">{task.title}<time dateTime={task.deletedAt!}>{localDate(new Date(task.deletedAt!))}</time></span>
           <button className="soft" onClick={() => props.restore(task, true)}>戻す</button>
           <button className="danger" onClick={() => {
             if (confirm('このタスクを完全に削除しますか？')) props.purge(task)
           }}>完全削除</button>
-        </div>) : <p className="muted">ゴミ箱は空です</p>}
+        </div>)}
+        {deleted.map(({ task, item }) => <div className="history-row" key={JSON.stringify([task.id, item.id])}>
+          <span className="trash-name"><small className="parent-name">{task.title}</small>{item.title}
+            <time dateTime={item.deletedAt}>{localDate(new Date(item.deletedAt!))}</time></span>
+          <button className="soft" onClick={() => props.taskActions.restoreItem(task, item.id)}>戻す</button>
+          <button className="danger" onClick={() => {
+            if (confirm('このサブタスクを完全に削除しますか？')) props.taskActions.purgeItem(task, item.id)
+          }}>完全削除</button>
+        </div>)}
+        {!count && <p className="muted">ゴミ箱は空です</p>}
       </details>
       <section>
         <h3>バックアップ</h3>

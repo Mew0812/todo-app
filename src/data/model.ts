@@ -7,7 +7,8 @@ export type Tab = typeof tabs[number]
 const id = z.string().min(1)
 const timestamp = z.iso.datetime()
 const date = z.iso.date()
-const item = z.object({ id, title: z.string(), checked: z.boolean(), completedAt: timestamp.optional() })
+const item = z.object({ id, title: z.string(), checked: z.boolean(), completedAt: timestamp.optional(),
+  important: z.boolean().optional(), deletedAt: timestamp.optional() })
 const task = z.object({
   id, title: z.string().trim().min(1), groupId: id.nullable(), date: date.nullable(),
   important: z.boolean(), note: z.string(), checklist: z.array(item),
@@ -79,6 +80,10 @@ const dateFormatter = new Intl.DateTimeFormat('ja-JP', { month: 'numeric', day: 
 export const formatDate = (value: string | null) => value
   ? dateFormatter.format(parseDate(value))
   : '日付未設定'
+export function trashItem(items: Item[], id: string, deletedAt?: string): Item[] {
+  return items.map(item => item.id === id ? { ...item, deletedAt } : item)
+}
+
 export function setSubtask(items: Item[], id: string, checked: boolean): Item[] {
   return items.map(item => item.id !== id || item.checked === checked ? item
     : { ...item, checked, completedAt: checked ? iso() : undefined })
@@ -113,6 +118,11 @@ export function maintain(data: Data, now = new Date()): Data {
     if (expiry && Date.parse(expiry) <= cutoff) {
       changed = true
       return []
+    }
+    const checklist = task.checklist.filter(item => !item.deletedAt || Date.parse(item.deletedAt) > cutoff)
+    if (checklist.length !== task.checklist.length) {
+      task = { ...task, checklist }
+      changed = true
     }
     if (!task.someday && !task.completed && !task.deletedAt && task.date && task.date < today) {
       changed = true

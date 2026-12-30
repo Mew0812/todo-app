@@ -163,3 +163,12 @@ test('JSON restore commits the previous snapshot atomically and failed writes ke
   assert.deepEqual(await readLocalValue('current'), imported)
   assert.deepEqual(await readLocalValue(jsonRecoveryKey), original)
 })
+
+test('cloud round trip preserves independent subtask stars, deletion and completion times', async () => {
+  const data = sample('親')
+  const time = iso()
+  data.tasks[0].checklist.push({ id: 'second', title: '卵', checked: true, important: true, completedAt: time, deletedAt: time })
+  const row = { id: 'backup', schema_version: 1, created_at: time, backup_data: JSON.parse(JSON.stringify(data)) }
+  const restored = await restoreCloud(validCloudData(row), 'cloud:todo:subtasks', {}, () => true)
+  assert.deepEqual(restored.tasks[0].checklist, data.tasks[0].checklist)
+})

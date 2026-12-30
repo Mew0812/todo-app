@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { CalendarDays, CalendarRange, Check, Plus, Settings2, Sparkles } from 'lucide-react'
 import { useAddScroll } from './components/useAddScroll'
 import { useScreenSwipe } from './components/useScreenSwipe'
-import { addTask, belongs, changeDate, formatDate, futureRange, iso, localDate, moveSomeday, moveWithinDate, moveTomorrowToToday, nextMidnight, offsetDate, preserveTomorrowMoves, tabs, toggleImportance, updateTask, restore as restoreTask, retention, setSubtask,
+import { addTask, belongs, changeDate, formatDate, futureRange, iso, localDate, moveSomeday, moveWithinDate, moveTomorrowToToday, nextMidnight, offsetDate, preserveTomorrowMoves, tabs, toggleImportance, updateTask, restore as restoreTask, retention, setSubtask, trashItem,
   type Data, type Tab, type Task } from './data/model'
 import { jsonRecoveryKey, readLocalValue, readBackup, update, type Change } from './data/storage'
 import { Settings } from './screens/Settings'
@@ -25,7 +25,9 @@ export default function App() {
   const addScroll = useAddScroll(Boolean(adding))
   const [completedOpen, setCompletedOpen] = useState(false)
   const [detail, setDetail] = useState<Detail>()
-  const [undo, setUndo] = useState<Task>()
+  const [undo, setUndo] = useState<{ task: Task; itemId?: string }>()
+  const detailUndo = useRef<((id: string) => void) | null>(null)
+  const [dragging, setDragging] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [backupDismissed, setBackupDismissed] = useState(false)
@@ -117,6 +119,11 @@ export default function App() {
     }, 220)
     animationTimers.current.set(id, timer)
   }
+  function offerUndo(task: Task, itemId?: string) {
+    setUndo({ task, itemId })
+    clearTimeout(undoTimer.current)
+    undoTimer.current = window.setTimeout(() => setUndo(undefined), 2000)
+  }
   async function leave(task: Task, remove: boolean) {
     if (leaving[task.id]) return
     setLeaving(current => ({ ...current, [task.id]: { task, tab } }))
@@ -129,17 +136,13 @@ export default function App() {
     const time = iso()
     const saved = await patch(task.id, row => remove ? { ...row, deletedAt: time }
       : { ...row, completed: true, completedAt: time })
-    if (saved && remove && !task.completed) {
-      setUndo(task)
-      clearTimeout(undoTimer.current)
-      undoTimer.current = window.setTimeout(() => setUndo(undefined), 2000)
-    }
+    if (saved && remove && !task.completed) offerUndo(task)
   }
   async function restore(task: Task, fromTrash = false) {
     const saved = await patch(task.id, row => restoreTask(row, fromTrash))
     if (saved) {
       if (saved.tasks.some(row => row.id === task.id && belongs(row, tab, today))) animate(task.id, 'entering')
-      if (undo?.id === task.id) setUndo(undefined)
+      if (undo?.task.id === task.id && !undo.itemId) setUndo(undefined)
     }
   }
   async function exportData() {
@@ -189,32 +192,54 @@ export default function App() {
 
   const actions: Actions = {
     open: task => setDetail({ task, snapshot: data }), complete: task => leave(task, false), remove: task => leave(task, true),
+    starItem: (task, id) => { void patch(task.id, row => ({
+      ...row, checklist: row.checklist.map(item => item.id === id ? { ...item, important: !item.important } : item),
+    })) },
+    deleteItem: async (task, id) => {
+      const saved = await patch(task.id, row => ({ ...row, checklist: trashItem(row.checklist, id, iso()) }))
+      const deleted = saved?.tasks.find(row => row.id === task.id)?.checklist.find(item => item.id === id)
+      if (deleted && !deleted.checked) offerUndo(task, id)
+    },
+    restoreItem: async (task, id) => {
+      const saved = await patch(task.id, row => ({ ...row, checklist: trashItem(row.checklist, id) }))
+      if (saved && undo?.task.id === task.id && undo.itemId === id) setUndo(undefined)
+    },
+    purgeItem: (task, id) => { void patch(task.id, row => ({
+      ...row, checklist: row.checklist.filter(item => item.id !== id || !item.deletedAt),
+    })) },
     subtask: (task, id, checked) => { void patch(task.id, row => ({
       ...row, checklist: setSubtask(row.checklist, id, checked),
     })) },
     importance: task => { void save(current => toggleImportance(current, task.id)) },
   }
 
+  const tomorrow = offsetDate(today, 1)
+  const moved = view.settings.tomorrowMoves?.includes(today)
   return <div className="app">
     <header className="app-header">
       <div className="brand"><span className="brand-mark"><Check size={17} strokeWidth={3} /></span><span>MyTodo</span></div>
       <button className="icon-button settings-button" aria-label="設定" onClick={() => setSettings(true)}><Settings2 size={20} /></button>
     </header>
     <main {...swipe.handlers} className="main">
-      <div className="page-title"><h1>{tab}</h1>{tab === '今日' && <span>{formatDate(today)}</span>}</div>
+      <div className="page-title">
+        <h1>{tab}</h1>
+        {tab === '今日' && <span>{formatDate(today)}</span>}
+        {tab === '明日以降' && <button type="button" className="soft move-tomorrow"
+          disabled={dragging || moved || !visible.some(task => task.date === tomorrow)}
+          onClick={() => {
+            const clickedAt = new Date()
+            const clickedDay = localDate(clickedAt)
+            if (offsetDate(clickedDay, 1) !== tomorrow) { void save(); return }
+            void save(current => localDate() === clickedDay ? moveTomorrowToToday(current, clickedAt) : current)
+          }}>{moved ? '移動済み' : '今日へ移動'}</button>}
+      </div>
       {remind && <div className="backup-reminder"><button onClick={() => setSettings(true)}>JSONバックアップを保存する</button>
         <button className="icon-button" aria-label="案内を閉じる" onClick={() => setBackupDismissed(true)}>×</button></div>}
       <div key={tab} className={direction.current}>
-        <Todo onDragState={swipe.onDragState} data={view} tab={tab} today={today} visible={visible}
+        <Todo onDragState={active => { setDragging(active); swipe.onDragState(active) }} data={view} tab={tab} today={today} visible={visible}
           completed={visibleCompleted} completedOpen={completedOpen} onCompletedToggle={setCompletedOpen}
           restore={restore} animations={animations}
           onAddDate={(date, anchor) => { addScroll.capture(anchor); setAdding({ date }) }}
-          onMoveTomorrow={date => {
-            const clickedAt = new Date()
-            const clickedDay = localDate(clickedAt)
-            if (offsetDate(clickedDay, 1) !== date) { void save(); return }
-            void save(current => localDate() === clickedDay ? moveTomorrowToToday(current, clickedAt) : current)
-          }}
           move={async (task, before, date) => {
             const saved = await save(current => tab === '将来' ? moveSomeday(current, task.id, before) : date
               ? (date > localDate() ? moveWithinDate(current, task.id, date, before) : current)
@@ -249,6 +274,7 @@ export default function App() {
         return Boolean(saved)
       }} />}
     {detail && <TaskDetail key={detail.task.id} task={detail.task} today={today}
+      undoRef={detailUndo} onDeletePending={id => offerUndo(detail.task, id)}
       onClose={() => setDetail(undefined)}
       onSave={changes => patch(detail.task.id, row => {
         if (row.deletedAt || (row.completed && !changes.checklist)) return row
@@ -257,7 +283,13 @@ export default function App() {
     {(error || message || undo) && <div className="toast" role={error ? 'alert' : 'status'}>
       <span>{error || message || '削除しました'}</span>
       {error || message ? <button onClick={() => { setError(''); setMessage('') }}>閉じる</button>
-        : undo && <button onClick={() => restore(undo, true)}>元に戻す</button>}
+        : undo && <button onClick={() => {
+          if (!undo.itemId) void restore(undo.task, true)
+          else if (detail?.task.id === undo.task.id && detailUndo.current) {
+            detailUndo.current(undo.itemId)
+            setUndo(undefined)
+          } else actions.restoreItem(undo.task, undo.itemId)
+        }}>元に戻す</button>}
     </div>}
   </div>
 }

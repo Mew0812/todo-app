@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { DndContext, DragOverlay, pointerWithin, rectIntersection, useDraggable, useDroppable,
   type CollisionDetection, type DragEndEvent } from '@dnd-kit/core'
-import { Check, ListChecks, Star, Trash2 } from 'lucide-react'
-import { formatDate, futureDates, localDate, offsetDate, type Data, type Tab, type Task } from '../data/model'
+import { Check, Star, Trash2 } from 'lucide-react'
+import { formatDate, futureDates, localDate, type Data, type Tab, type Task } from '../data/model'
 import { useLongPressSensors } from '../components/SortableRows'
 
 import { useSubtasks } from '../components/useSubtasks'
@@ -47,33 +47,44 @@ export function HistoryRows({ tasks, onOpen, onRestore, onRemove }:
 }
 
 export type Actions = {
+  starItem: (task: Task, id: string) => void
+  deleteItem: (task: Task, id: string) => void
+  restoreItem: (task: Task, id: string) => void
+  purgeItem: (task: Task, id: string) => void
   subtask: (task: Task, id: string, checked: boolean) => void
   open: (task: Task) => void; complete: (task: Task) => void; remove: (task: Task) => void; importance: (task: Task) => void
 }
 
 export function Card({ task, actions, animation, showImportance = false }: { task: Task; actions?: Actions; animation?: string; showImportance?: boolean }) {
   const { pending, fade } = useSubtasks(task.checklist)
-  const progress = task.checklist.filter(item => item.checked).length
   return <article className={`task-card ${showImportance ? 'with-importance' : ''} ${showImportance && task.important ? 'important' : ''} ${animation ?? ''}`}>
     <button className="icon-button complete" aria-label="完了にする" tabIndex={actions ? 0 : -1}
       onClick={() => actions?.complete(task)}><span><Check size={13} /></span></button>
     <div className="task-copy">
       <button className="text-button task-name" tabIndex={actions ? 0 : -1}
         onClick={() => actions?.open(task)}>{task.title}</button>
-      {task.checklist.length > 0 && <div className="task-meta"><span><ListChecks size={15} />{progress}/{task.checklist.length}</span></div>}
     </div>
     {showImportance && <button className="icon-button star" aria-label="重要" aria-pressed={task.important}
       tabIndex={actions ? 0 : -1} onClick={() => actions?.importance(task)}><Star size={19} fill={task.important ? 'currentColor' : 'none'} /></button>}
     <button className="icon-button delete" aria-label="削除" tabIndex={actions ? 0 : -1}
       onClick={() => actions?.remove(task)}><Trash2 size={18} /></button>
     {pending.length > 0 && <div className="subtasks">
-      {pending.map(item => <label key={item.id} className={item.checked ? 'leaving' : ''}
+      {pending.map(item => <div key={item.id}
+        className={['subtask-row', item.important && 'important', item.checked && 'leaving'].filter(Boolean).join(' ')}
         onMouseDown={event => event.stopPropagation()} onTouchStart={event => event.stopPropagation()}
         onClick={event => event.stopPropagation()}>
-        <input type="checkbox" disabled={!actions || item.checked} checked={item.checked}
-          onChange={() => { fade(item.id); actions?.subtask(task, item.id, true) }} />
-        <span>{item.title}</span>
-      </label>)}
+        <label>
+          <input type="checkbox" disabled={!actions || item.checked} checked={item.checked}
+            onChange={() => { fade(item.id); actions?.subtask(task, item.id, true) }} />
+          <span>{item.title}</span>
+        </label>
+        <button className="icon-button star" aria-label={item.title + 'の重要'} aria-pressed={!!item.important}
+          tabIndex={actions ? 0 : -1} onClick={() => actions?.starItem(task, item.id)}>
+          <Star size={19} fill={item.important ? 'currentColor' : 'none'} />
+        </button>
+        <button className="icon-button delete" aria-label={item.title + 'を削除'} tabIndex={actions ? 0 : -1}
+          onClick={() => actions?.deleteItem(task, item.id)}><Trash2 size={18} /></button>
+      </div>)}
     </div>}
   </article>
 }
@@ -108,17 +119,16 @@ function DropZone({ id, destination, children, className, edge }:
   </div>
 }
 
-export function Todo({ data, tab, today, visible, completed, onAddDate, onMoveTomorrow, move, actions, onDragState,
+export function Todo({ data, tab, today, visible, completed, onAddDate, move, actions, onDragState,
   restore, animations, completedOpen, onCompletedToggle }:
   { data: Data; tab: Tab; today: string; visible: Task[]; completed: Task[];
     onAddDate: (date: string, anchor: HTMLElement) => void; move: (task: Task, before?: string, date?: string) => void; actions: Actions
-    onMoveTomorrow: (date: string) => void
     restore: (task: Task) => void; animations: Record<string, string>; completedOpen: boolean
     onCompletedToggle: (open: boolean) => void; onDragState: (active: boolean) => void }) {
   const [dragging, setDragging] = useState<Task | null>(null)
   const sensors = useLongPressSensors()
   const finished = tab === '今日' ? data.tasks.flatMap(task => task.deletedAt ? [] :
-    task.checklist.filter(item => item.checked && item.completedAt && localDate(new Date(item.completedAt)) === today)
+    task.checklist.filter(item => !item.deletedAt && item.checked && item.completedAt && localDate(new Date(item.completedAt)) === today)
       .map(item => ({ task, item }))) : []
   const count = completed.length + finished.length
   const future = tab === '明日以降'
@@ -194,11 +204,6 @@ export function Todo({ data, tab, today, visible, completed, onAddDate, onMoveTo
             <h2 className="date-heading"><button onClick={event => {
               if (!dragging) onAddDate(date, event.currentTarget)
             }}>{formatDate(date)}</button></h2>
-            {date === offsetDate(today, 1) && <button type="button" className="soft move-tomorrow"
-              disabled={dragging !== null || !tasks.length || data.settings.tomorrowMoves?.includes(today)}
-              onClick={() => onMoveTomorrow(date)}>
-              {data.settings.tomorrowMoves?.includes(today) ? '移動済み' : '今日へ移動'}
-            </button>}
           </DropZone>
           {tasks.length > 0 && taskList(target)}
         </section>
@@ -217,6 +222,8 @@ export function Todo({ data, tab, today, visible, completed, onAddDate, onMoveTo
             <small className="parent-name">{task.title}</small>{item.title}
           </button>
           <button className="soft" onClick={() => actions.subtask(task, item.id, false)}>戻す</button>
+          <button className="icon-button delete" aria-label={item.title + 'を削除'}
+            onClick={() => actions.deleteItem(task, item.id)}><Trash2 size={18} /></button>
         </div>)}</div>
     </details>}
   </>

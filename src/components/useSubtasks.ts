@@ -8,5 +8,5 @@ export function useSubtasks(items: Item[]) {
     setLeaving(ids => [...ids, id])
     window.setTimeout(() => setLeaving(ids => ids.filter(key => key !== id)), 200)
   }
-  return { pending: items.filter(item => !item.checked || leaving.includes(item.id)), fade }
+  return { pending: items.filter(item => !item.deletedAt && (!item.checked || leaving.includes(item.id))), fade }
 }

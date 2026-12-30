@@ -63,7 +63,7 @@ svg { flex-shrink: 0; }
 .date-heading button { width: 100%; min-height: var(--tap); text-align: left; font-weight: inherit; }
 .date-header { display: flex; align-items: center; gap: var(--gap); }
 .date-header .date-heading { flex: 1; min-width: 0; }
-.move-tomorrow { flex-shrink: 0; font-size: var(--small); position: relative; top: -10px; }
+.move-tomorrow { flex-shrink: 0; font-size: var(--small); }
 .task-card { display: grid; grid-template-columns: var(--tap) minmax(0, 1fr) var(--tap); align-items: center; min-height: 52px; padding: 2px 0; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
 .task-card.with-importance { grid-template-columns: var(--tap) minmax(0, 1fr) var(--tap) var(--tap); }
 .task-card.important { background: #2c271e; border-color: #65512c; }
@@ -72,8 +72,6 @@ svg { flex-shrink: 0; }
 .task-name { width: 100%; min-height: 42px; line-height: 1.5; line-break: strict; }
 .text-button, .trash-name { text-align: left; overflow-wrap: anywhere; }
 .text-button { min-height: 30px; }
-.task-meta { display: flex; flex-wrap: wrap; gap: 3px 10px; align-items: center; color: var(--muted); font-size: 12px; }
-.task-meta span { display: flex; align-items: center; gap: 4px; }
 
 .complete span { display: grid; place-items: center; border: 1.5px solid #878b9d; width: 21px; height: 21px; border-radius: 50%; }
 .complete svg { opacity: 0; }
@@ -144,8 +142,11 @@ input[type="checkbox"] { accent-color: var(--accent); width: 21px; height: 21px;
 .checklist-row span { overflow-wrap: anywhere; }
 .settings-sections h3 { font-size: 16px; }
 .settings-sections .muted { margin: 8px 10px; }
-.subtasks { grid-column: 1 / -1; min-width: 0; margin: 0 12px 5px 28px; }
-.subtasks label { display: flex; align-items: center; gap: 9px; min-height: 35px; padding: 4px 8px; font-size: 15px; line-height: 1.4; color: #d8dae5; overflow-wrap: anywhere; }
+.subtasks { grid-column: 1 / -1; min-width: 0; margin-bottom: 3px; background: var(--panel); border-radius: 0 0 10px 10px; }
+.subtask-row { display: grid; grid-template-columns: minmax(0, 1fr) var(--tap) var(--tap); padding-left: 28px; align-items: center; }
+.subtask-row.important { background: #2c271e; border-radius: 9px; }
+.done-items .checklist-row span { flex: 1; min-width: 0; }
+.subtasks label { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: var(--tap); padding: 4px 8px; font-size: 15px; line-height: 1.4; color: #d8dae5; overflow-wrap: anywhere; }
 .subtasks input[type="checkbox"] { width: 17px; height: 17px; flex-basis: 17px; margin: 0; }
 .parent-name { display: block; color: var(--muted); }
 .done-items .checklist-row { padding-inline: 10px; justify-content: space-between; }

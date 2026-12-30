@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react'
+import { useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
-import { formatDate, iso, localDate, offsetDate, setSubtask, type Data, type Tab, type Task } from '../data/model'
+import { formatDate, iso, localDate, offsetDate, setSubtask, trashItem, type Data, type Tab, type Task } from '../data/model'
 import { DatePicker } from '../components/DatePicker'
 import { Sheet } from '../components/Sheet'
 import { SortableRows } from '../components/SortableRows'
@@ -55,8 +55,9 @@ export function AddTask({ tab, today, initialDate, onClose, onAdd }:
   </Sheet>
 }
 
-export function TaskDetail({ task, today, onClose, onSave }:
-  { task: Task; today: string; onClose: () => void; onSave: (patch: Partial<Task>) => Promise<Data | undefined> }) {
+export function TaskDetail({ task, today, onClose, onSave, undoRef, onDeletePending }:
+  { undoRef: Ref<(id: string) => void>; onDeletePending: (id: string) => void
+    task: Task; today: string; onClose: () => void; onSave: (patch: Partial<Task>) => Promise<Data | undefined> }) {
   const [draft, setDraft] = useState(task)
   const [name, setName] = useState(task.title)
   const [newItem, setNewItem] = useState('')
@@ -64,7 +65,13 @@ export function TaskDetail({ task, today, onClose, onSave }:
   const [changingDate, setChangingDate] = useState(false)
   const listInput = useRef<HTMLInputElement>(null)
   const { pending, fade } = useSubtasks(draft.checklist)
-  const done = draft.checklist.filter(item => item.checked)
+  const live = draft.checklist.filter(item => !item.deletedAt)
+  const done = live.filter(item => item.checked)
+  useImperativeHandle(undoRef, () => id => edit({ checklist: trashItem(draft.checklist, id) }))
+  function removeItem(id: string, checked: boolean) {
+    edit({ checklist: trashItem(draft.checklist, id, iso()) })
+    if (!checked) onDeletePending(id)
+  }
   const readOnly = draft.completed
   const showToday = draft.someday || !draft.date || draft.date > today
   const pendingEdits = useRef(new Map<keyof Task, Partial<Task>>())
@@ -121,15 +128,15 @@ export function TaskDetail({ task, today, onClose, onSave }:
           onChange={event => edit({ note: event.target.value })} />
       </section>
       <section className="detail-section">
-        <h3>サブタスク {draft.checklist.length > 0 &&
-          <span className="muted">{draft.checklist.filter(item => item.checked).length}/{draft.checklist.length}</span>}</h3>
+        <h3>サブタスク {live.length > 0 &&
+          <span className="muted">{done.length}/{live.length}</span>}</h3>
         <div className="disclosure-body">
           {readOnly ? pending.map(item => <div key={item.id} className="checklist-row">
             <input type="checkbox" checked={item.checked} disabled /><span>{item.title}</span>
           </div>) : <SortableRows items={pending} onMove={rows => {
             let index = 0
             const active = rows.filter(item => !item.checked)
-            edit({ checklist: draft.checklist.map(item => item.checked ? item : active[index++]) })
+            edit({ checklist: draft.checklist.map(item => item.checked || item.deletedAt ? item : active[index++]) })
           }}
             render={item => <div className={item.checked ? 'checklist-row leaving' : 'checklist-row'}>
               <input type="checkbox" aria-label={item.title || '項目をチェック'} checked={item.checked}
@@ -139,7 +146,8 @@ export function TaskDetail({ task, today, onClose, onSave }:
                 onChange={event => edit({ checklist: draft.checklist.map(row => row.id === item.id
                   ? { ...row, title: event.target.value } : row) })} />
               <button type="button" className="icon-button" aria-label="項目を削除"
-                onClick={() => edit({ checklist: draft.checklist.filter(row => row.id !== item.id) })}><Trash2 size={17} /></button>
+                onMouseDown={event => event.stopPropagation()} onTouchStart={event => event.stopPropagation()}
+                onClick={() => removeItem(item.id, false)}><Trash2 size={17} /></button>
             </div>} />}
           {!readOnly && <form className="inline-form" onSubmit={event => {
             event.preventDefault()
@@ -156,6 +164,8 @@ export function TaskDetail({ task, today, onClose, onSave }:
             {done.map(item => <div className="checklist-row" key={item.id}>
               <span>{item.title}</span>
               <button className="soft" onClick={() => edit({ checklist: setSubtask(draft.checklist, item.id, false) })}>戻す</button>
+              <button className="icon-button delete" aria-label={item.title + 'を削除'}
+                onClick={() => removeItem(item.id, true)}><Trash2 size={18} /></button>
             </div>)}
           </details>}
         </div>

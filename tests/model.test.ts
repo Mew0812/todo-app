@@ -193,3 +193,13 @@ test('importance only changes the flag and timestamp for scheduled tasks', () =>
     }
   }
 })
+
+test('trash retention removes only expired subtasks', () => {
+  const parent = task('parent', { date: today, checklist: [
+    { id: 'expired', title: 'old', checked: true, deletedAt: new Date(now.getTime() - retention).toISOString() },
+    { id: 'new', title: 'new', checked: false, deletedAt: now.toISOString(), important: true },
+    { id: 'live', title: 'live', checked: true },
+  ] })
+  const result = maintain({ ...fresh(), tasks: [parent] }, now)
+  assert.deepEqual(result.tasks, [{ ...parent, checklist: parent.checklist.slice(1) }])
+})
