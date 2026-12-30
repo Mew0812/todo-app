@@ -1102,3 +1102,22 @@ test('keyboard dismissal: long list survives residual document pan after the she
   await expect.poll(() => pane.evaluate(el => el.scrollTop)).toBe(y)
   await expect.poll(() => page.locator('nav').evaluate(el => el.getBoundingClientRect().bottom)).toBe(540)
 })
+
+test('standalone viewport diagnostics distinguish screen height from the web window', async ({ page }) => {
+  await page.setViewportSize({ width: 402, height: 812 })
+  await page.addInitScript(() => {
+    Object.defineProperty(screen, 'height', { value: 874 })
+    Object.defineProperty(screen, 'width', { value: 402 })
+  })
+  await page.goto('/')
+  await expect(page.locator('meta[name="apple-mobile-web-app-status-bar-style"]')).toHaveCount(0)
+  await expect(page.locator('meta[name="apple-mobile-web-app-capable"]')).toHaveAttribute('content', 'yes')
+  await page.addStyleTag({ content: ':root { --safe-top: 62px; --safe-bottom: 34px }' })
+  let snapshot = ''
+  page.once('dialog', async dialog => { snapshot = dialog.message(); await dialog.dismiss() })
+  for (let n = 0; n < 5; n++) await page.locator('nav [aria-current]').tap()
+  expect(snapshot).toContain('screen − inner: 62')
+  expect(snapshot).toContain('viewport gap: 0')
+  expect(snapshot).toContain('safe top/bottom: 62px / 34px')
+  expect(await page.locator('nav').evaluate(el => el.getBoundingClientRect().bottom)).toBe(812)
+})

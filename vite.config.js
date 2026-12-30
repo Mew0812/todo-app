@@ -11,6 +11,7 @@ export default defineConfig({
       const files = ['./index.html', ...publicFiles.map(file => './' + file),
         ...Object.keys(bundle).map(file => './' + file)]
       const hash = createHash('sha256').update(JSON.stringify(files))
+      hash.update(readFileSync(new URL('./index.html', import.meta.url)))
       for (const file of publicFiles) hash.update(readFileSync(new URL('./public/' + file, import.meta.url)))
       const version = hash.digest('hex').slice(0, 16)
       this.emitFile({ type: 'asset', fileName: 'sw.js', source: `

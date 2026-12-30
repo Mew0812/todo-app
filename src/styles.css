@@ -16,6 +16,7 @@
   --accent: #c4b5fd;
   --danger: #ff9caa;
   --content: 44rem;
+  --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   -webkit-tap-highlight-color: transparent;
 }
@@ -40,7 +41,7 @@ body, #root { overflow: clip; }
 
 .app-header {
   width: min(100%, var(--content)); margin: auto;
-  padding: calc(12px + env(safe-area-inset-top, 0px)) max(18px, env(safe-area-inset-right)) 10px max(18px, env(safe-area-inset-left));
+  padding: calc(12px + var(--safe-top)) max(18px, env(safe-area-inset-right)) 10px max(18px, env(safe-area-inset-left));
   display: flex; justify-content: space-between; align-items: center;
 }
 .brand { display: flex; gap: 9px; align-items: center; font-size: 15px; font-weight: 700; letter-spacing: .01em; }

@@ -22,6 +22,8 @@ function diagnostics() {
       const mode = matchMedia('(display-mode: standalone)').matches ? 'PWA' : 'Browser'
       snapshot = [
         'MyTodo ' + mode,
+        'screen: ' + screen.width + ' × ' + screen.height,
+        'screen − inner: ' + (screen.height - innerHeight),
         'innerHeight: ' + window.innerHeight,
         'visualViewport.height: ' + vv?.height,
         'offsetTop: ' + vv?.offsetTop + ' / scale: ' + vv?.scale,
@@ -30,8 +32,9 @@ function diagnostics() {
         'app height: ' + document.querySelector('.app')?.clientHeight,
         'nav top: ' + (nav?.top ?? '-'),
         (panel ? 'sheet' : 'nav') + ' bottom: ' + bottom,
-        'gap: ' + ((vv ? vv.height + vv.offsetTop : innerHeight) - bottom),
-        'safe: ' + getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom'),
+        'viewport gap: ' + ((vv ? vv.height + vv.offsetTop : innerHeight) - bottom),
+        'safe top/bottom: ' + getComputedStyle(document.documentElement).getPropertyValue('--safe-top')
+          + ' / ' + getComputedStyle(document.documentElement).getPropertyValue('--safe-bottom'),
         'keyboard: ' + (panel?.style.getPropertyValue('--keyboard') || '-'),
       ].join('\n')
     }
