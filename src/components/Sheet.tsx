@@ -5,38 +5,7 @@ export function Sheet({ title, onClose, children, compact = false }:
   const panel = useRef<HTMLElement>(null)
   const gesture = useRef<{ x: number; y: number } | null>(null)
   useLayoutEffect(() => {
-    const viewport = window.visualViewport
-    const element = panel.current!
-    const body = element.querySelector<HTMLElement>('.sheet-body')!
-    const height = window.innerHeight
-    const scrollTop = window.scrollY
-    element.style.setProperty('--sheet-height', height + 'px')
-    function adjust() {
-      const inset = viewport ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) : 0
-      element.style.setProperty('--keyboard', inset + 'px')
-      element.style.setProperty('--visible-height', (viewport?.height ?? window.innerHeight) + 'px')
-      const focused = document.activeElement
-      if (inset && focused && body.contains(focused)) {
-        const field = focused.getBoundingClientRect()
-        const bounds = body.getBoundingClientRect()
-        const bottom = bounds.bottom - (compact ? 0 : inset)
-        if (field.bottom > bottom) body.scrollTop += field.bottom - bottom
-        else if (field.top < bounds.top) body.scrollTop -= bounds.top - field.top
-      }
-    }
-    viewport?.addEventListener('resize', adjust)
-    viewport?.addEventListener('scroll', adjust)
-    element.addEventListener('focusin', adjust)
-    window.addEventListener('resize', adjust)
-    adjust()
-    element.querySelector<HTMLElement>('[data-sheet-autofocus]')?.focus({ preventScroll: true })
-    return () => {
-      element.removeEventListener('focusin', adjust)
-      window.removeEventListener('resize', adjust)
-      if (!compact) window.scrollTo(0, scrollTop)
-      viewport?.removeEventListener('resize', adjust)
-      viewport?.removeEventListener('scroll', adjust)
-    }
+    panel.current?.querySelector<HTMLElement>('[data-sheet-autofocus]')?.focus({ preventScroll: true })
   }, [])
   function close() {
     if (panel.current?.contains(document.activeElement) && document.activeElement instanceof HTMLElement) {

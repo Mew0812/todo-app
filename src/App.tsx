@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { CalendarDays, CalendarRange, Check, Plus, Settings2, Sparkles } from 'lucide-react'
+import { useViewport } from './components/useViewport'
 import { useAddScroll } from './components/useAddScroll'
 import { useScreenSwipe } from './components/useScreenSwipe'
 import { addTask, belongs, changeDate, formatDate, futureRange, iso, localDate, moveSomeday, moveWithinDate, moveTomorrowToToday, nextMidnight, offsetDate, preserveTomorrowMoves, tabs, toggleImportance, updateTask, restore as restoreTask, retention, setSubtask, trashItem,
@@ -22,7 +23,8 @@ export default function App() {
   const [tab, setTab] = useState<Tab>('今日')
   const [settings, setSettings] = useState(false)
   const [adding, setAdding] = useState<{ date?: string }>()
-  const addScroll = useAddScroll(Boolean(adding))
+  const list = useRef<HTMLDivElement>(null)
+  const addScroll = useAddScroll(Boolean(adding), list)
   const [completedOpen, setCompletedOpen] = useState(false)
   const [detail, setDetail] = useState<Detail>()
   const [undo, setUndo] = useState<{ task: Task; itemId?: string }>()
@@ -40,7 +42,8 @@ export default function App() {
   })
   const direction = useRef<string | undefined>(undefined)
   const overlay = Boolean(settings || adding || detail)
-  const swipe = useScreenSwipe(tab, overlay, next => {
+  useViewport(overlay)
+  const swipe = useScreenSwipe(list, tab, overlay, next => {
     direction.current = tabs.indexOf(next) < tabs.indexOf(tab) ? 'today-content' : 'future-content'
     setTab(next)
   })
@@ -216,39 +219,41 @@ export default function App() {
   const tomorrow = offsetDate(today, 1)
   const moved = view.settings.tomorrowMoves?.includes(today)
   return <div className="app">
-    <header className="app-header">
-      <div className="brand"><span className="brand-mark"><Check size={17} strokeWidth={3} /></span><span>MyTodo</span></div>
-      <button className="icon-button settings-button" aria-label="設定" onClick={() => setSettings(true)}><Settings2 size={20} /></button>
-    </header>
-    <main {...swipe.handlers} className="main">
-      <div className="page-title">
-        <h1>{tab}</h1>
-        {tab === '今日' && <span>{formatDate(today)}</span>}
-        {tab === '明日以降' && <button type="button" className="soft move-tomorrow"
-          disabled={dragging || moved || !visible.some(task => task.date === tomorrow)}
-          onClick={() => {
-            const clickedAt = new Date()
-            const clickedDay = localDate(clickedAt)
-            if (offsetDate(clickedDay, 1) !== tomorrow) { void save(); return }
-            void save(current => localDate() === clickedDay ? moveTomorrowToToday(current, clickedAt) : current)
-          }}>{moved ? '移動済み' : '今日へ移動'}</button>}
-      </div>
-      {remind && <div className="backup-reminder"><button onClick={() => setSettings(true)}>JSONバックアップを保存する</button>
-        <button className="icon-button" aria-label="案内を閉じる" onClick={() => setBackupDismissed(true)}>×</button></div>}
-      <div key={tab} className={direction.current}>
-        <Todo onDragState={active => { setDragging(active); swipe.onDragState(active) }} data={view} tab={tab} today={today} visible={visible}
-          completed={visibleCompleted} completedOpen={completedOpen} onCompletedToggle={setCompletedOpen}
-          restore={restore} animations={animations}
-          onAddDate={(date, anchor) => { addScroll.capture(anchor); setAdding({ date }) }}
-          move={async (task, before, date) => {
-            const saved = await save(current => tab === '将来' ? moveSomeday(current, task.id, before) : date
-              ? (date > localDate() ? moveWithinDate(current, task.id, date, before) : current)
-              : moveWithinDate(current, task.id, today, before))
-            if (saved) animate(task.id, 'entering')
-          }}
-          actions={actions} />
-      </div>
-    </main>
+    <div ref={list} className={overlay ? "page-scroll locked" : "page-scroll"}>
+      <header className="app-header">
+        <div className="brand"><span className="brand-mark"><Check size={17} strokeWidth={3} /></span><span>MyTodo</span></div>
+        <button className="icon-button settings-button" aria-label="設定" onClick={() => setSettings(true)}><Settings2 size={20} /></button>
+      </header>
+      <main {...swipe.handlers} className="main">
+        <div className="page-title">
+          <h1>{tab}</h1>
+          {tab === '今日' && <span>{formatDate(today)}</span>}
+          {tab === '明日以降' && <button type="button" className="soft move-tomorrow"
+            disabled={dragging || moved || !visible.some(task => task.date === tomorrow)}
+            onClick={() => {
+              const clickedAt = new Date()
+              const clickedDay = localDate(clickedAt)
+              if (offsetDate(clickedDay, 1) !== tomorrow) { void save(); return }
+              void save(current => localDate() === clickedDay ? moveTomorrowToToday(current, clickedAt) : current)
+            }}>{moved ? '移動済み' : '今日へ移動'}</button>}
+        </div>
+        {remind && <div className="backup-reminder"><button onClick={() => setSettings(true)}>JSONバックアップを保存する</button>
+          <button className="icon-button" aria-label="案内を閉じる" onClick={() => setBackupDismissed(true)}>×</button></div>}
+        <div key={tab} className={direction.current}>
+          <Todo onDragState={active => { setDragging(active); swipe.onDragState(active) }} data={view} tab={tab} today={today} visible={visible}
+            completed={visibleCompleted} completedOpen={completedOpen} onCompletedToggle={setCompletedOpen}
+            restore={restore} animations={animations}
+            onAddDate={(date, anchor) => { addScroll.capture(anchor); setAdding({ date }) }}
+            move={async (task, before, date) => {
+              const saved = await save(current => tab === '将来' ? moveSomeday(current, task.id, before) : date
+                ? (date > localDate() ? moveWithinDate(current, task.id, date, before) : current)
+                : moveWithinDate(current, task.id, today, before))
+              if (saved) animate(task.id, 'entering')
+            }}
+            actions={actions} />
+        </div>
+      </main>
+    </div>
     {!overlay && <nav className="page-tabs" aria-label="ページ切り替え">
       {tabs.map(page => {
         const Icon = tabIcons[page]

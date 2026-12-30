@@ -1,19 +1,19 @@
-import { useLayoutEffect, useRef, type TouchEvent } from 'react'
+import { useLayoutEffect, useRef, type RefObject, type TouchEvent } from 'react'
 import { tabs, type Tab } from '../data/model'
 
-export function useScreenSwipe(tab: Tab, blocked: boolean, switchTab: (tab: Tab) => void) {
+export function useScreenSwipe(list: RefObject<HTMLDivElement | null>, tab: Tab, blocked: boolean, switchTab: (tab: Tab) => void) {
   const start = useRef<{ id: number; x: number; y: number; horizontal?: boolean } | null>(null)
   const scroll = useRef<Partial<Record<Tab, number>>>({})
   const dragging = useRef(false)
 
   useLayoutEffect(() => {
-    window.scrollTo(0, scroll.current[tab] ?? 0)
+    list.current?.scrollTo(0, scroll.current[tab] ?? 0)
   }, [tab])
 
   function select(next: Tab) {
     if (blocked || dragging.current || next === tab) return
     start.current = null
-    scroll.current[tab] = window.scrollY
+    scroll.current[tab] = list.current?.scrollTop ?? 0
     switchTab(next)
   }
 

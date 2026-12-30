@@ -356,9 +356,10 @@ test('native swipes switch screens, preserve scroll, and leave sheets and edge g
   await expect(heading).toHaveText('将来')
   await swipe(75, 420, 240, 0)
   await expect(heading).toHaveText('明日以降')
-  await swipe(150, 650, 0, -340)
-  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0)
-  const y = await page.evaluate(() => scrollY)
+  const pane = (await page.locator('.page-scroll').boundingBox())!
+  await swipe(150, pane.y + pane.height * .85, 0, -pane.height * .5)
+  await expect.poll(() => page.locator('.page-scroll').evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+  const y = await page.locator('.page-scroll').evaluate(el => el.scrollTop)
   await swipe(8, 420, 230, 0)
   await expect(heading).toHaveText('明日以降')
   await swipe(75, 420, 240, 0)
@@ -377,7 +378,7 @@ test('native swipes switch screens, preserve scroll, and leave sheets and edge g
   await button(page, 'シートを閉じる').tap()
   await swipe(310, 200, -240, 0)
   await expect(heading).toHaveText('明日以降')
-  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThanOrEqual(y)
+  await expect.poll(() => page.locator('.page-scroll').evaluate(el => el.scrollTop)).toBeGreaterThanOrEqual(y)
 })
 
 test('someday tasks move both ways, persist, can be reordered, and restore after completion or deletion', async ({ page }) => {
@@ -498,7 +499,7 @@ test('add sheet keeps the date anchor on save and cancel', async ({ page }) => {
   await swipeTo(page, '明日以降')
   const heading = page.locator('.date-heading button').nth(10)
   const dialog = page.getByRole('dialog', { name: 'タスクを追加' })
-  await heading.evaluate(element => window.scrollBy(0, element.getBoundingClientRect().top - 250))
+  await heading.evaluate(element => element.closest('.page-scroll')!.scrollBy(0, element.getBoundingClientRect().top - 250))
   const top = () => heading.evaluate(element => element.getBoundingClientRect().top)
   const originalTop = await top()
   await heading.tap()
@@ -663,11 +664,11 @@ test('touch drag inserts at a line within a date and across dates including empt
     type: 'touchStart', touchPoints: [{ x: source.x + 10, y: source.y + 20 }],
   })
   await expect(page.locator('.floating-card')).toBeVisible()
-  const scrollStart = await page.evaluate(() => scrollY)
+  const scrollStart = await page.locator('.page-scroll').evaluate(el => el.scrollTop)
   await touch.send('Input.dispatchTouchEvent', {
     type: 'touchMove', touchPoints: [{ x: source.x + 10, y: (await page.evaluate(() => innerHeight)) - 14 }],
   })
-  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(scrollStart)
+  await expect.poll(() => page.locator('.page-scroll').evaluate(el => el.scrollTop)).toBeGreaterThan(scrollStart)
   await touch.send('Input.dispatchTouchEvent', { type: 'touchCancel', touchPoints: [] })
   await expect(page.locator('.floating-card')).toHaveCount(0)
   await button(page, 'ジム').click()
@@ -857,7 +858,7 @@ test('future stars preserve scroll and the order within a date', async ({ page }
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
   await page.evaluate(() => Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))))
   await section.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
-  const y = await page.evaluate(() => scrollY)
+  const y = await page.locator('.page-scroll').evaluate(el => el.scrollTop)
   expect(y).toBeGreaterThan(0)
   const star = card(page, '次の予定').getByRole('button', { name: '重要' })
   for (const pressed of [true, false, true]) {
@@ -865,7 +866,7 @@ test('future stars preserve scroll and the order within a date', async ({ page }
     await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
     await expect(star).toHaveAttribute('aria-pressed', String(pressed))
     await expect(section.locator('.task-name')).toHaveText(['先の予定', '次の予定'])
-    expect(await page.evaluate(() => scrollY)).toBe(y)
+    expect(await page.locator('.page-scroll').evaluate(el => el.scrollTop)).toBe(y)
   }
   await page.reload()
   await swipeTo(page, '明日以降')
@@ -911,7 +912,7 @@ test('mobile footer and inline subtasks survive reload, undo and parent moves', 
   await expect(row).toContainText('親0子0')
   await row.getByText('戻す').click()
   await expect(parent.getByRole('checkbox')).toHaveCount(11)
-  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+  await page.locator('.page-scroll').evaluate(el => el.scrollTo(0, el.scrollHeight))
   await footer()
   const last = card(page, '親21').locator('.delete')
   const box = (await last.boundingBox())!
@@ -994,4 +995,110 @@ test('subtask stars, undo, completed trash and detail counts stay independent', 
   await page.reload()
   await expect(rows.locator('label')).toHaveText(['米'])
   await expect(completed).toHaveCount(0)
+})
+
+test('keyboard dismissal: repeated add, cancel, blurred panel and delayed viewport changes', async ({ page }) => {
+  test.setTimeout(60_000)
+  await page.goto('/')
+  const pane = page.locator('.page-scroll')
+  const sheet = page.locator('.sheet')
+  const nav = page.locator('.page-tabs')
+  const title = sheet.getByLabel('タスク名')
+  async function viewport(reduced: boolean) {
+    await page.evaluate(small => {
+      const v = window.visualViewport!
+      if (small) {
+        Object.defineProperty(v, 'height', { configurable: true, value: 310 })
+        Object.defineProperty(v, 'offsetTop', { configurable: true, value: 42 })
+      } else {
+        Reflect.deleteProperty(v, 'height')
+        Reflect.deleteProperty(v, 'offsetTop')
+      }
+      v.dispatchEvent(new Event('resize'))
+      v.dispatchEvent(new Event('scroll'))
+    }, reduced)
+  }
+  async function bottom(target: typeof nav, y?: number) {
+    await expect.poll(() => target.evaluate((node, expected) =>
+      Math.abs(node.getBoundingClientRect().bottom - (expected ?? innerHeight)), y)).toBeLessThan(1)
+  }
+  await bottom(nav)
+  await page.addStyleTag({ content: ':root { --safe-bottom: 34px }' })
+  for (let i = 0; i < 10; i++) {
+    await button(page, 'タスクを追加').tap()
+    await expect(title).toBeFocused()
+    await viewport(true)
+    await bottom(sheet, 352)
+    if (i % 2 === 0) {
+      await title.blur()
+      // Even a delayed or missing final resize must not leave the panel lifted.
+      await bottom(sheet)
+      await button(page, 'シートを閉じる').tap()
+    } else {
+      await title.fill('日本語の入力' + i)
+      if (i % 4 === 1) await title.press('Enter')
+      else await button(page, '追加').tap()
+    }
+    await bottom(nav)
+    await viewport(false)
+    await bottom(nav)
+    expect(await page.evaluate(() => scrollY)).toBe(0)
+  }
+  await expect(page.locator('.task-name')).toHaveCount(5)
+  await button(page, '日本語の入力9').tap()
+  await title.fill('変更後')
+  await viewport(true)
+  await sheet.getByLabel('メモ').fill('メモ入力')
+  await sheet.getByLabel('新しい項目').fill('テスト項目')
+  await sheet.getByLabel('チェック項目を追加').click()
+  await viewport(false)
+  await button(page, 'シートを閉じる').tap()
+  await expect(card(page, '変更後')).toContainText('テスト項目')
+  await bottom(nav)
+
+  await nav.getByText('将来').tap()
+  await add(page, '将来の目標')
+  await bottom(nav)
+  await nav.getByText('明日以降').tap()
+  const heading = page.locator('.date-heading button').nth(15)
+  await heading.evaluate(el => Promise.all(el.closest('.today-content, .future-content')!.getAnimations().map(a => a.finished)))
+  await heading.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+  const before = await pane.evaluate(el => el.scrollTop)
+  expect(before).toBeGreaterThan(0)
+  const box = (await heading.boundingBox())!
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+  await expect(title).toBeFocused()
+  expect(await pane.evaluate(el => el.scrollTop)).toBe(before)
+  await title.fill('予定')
+  await viewport(true)
+  await title.press('Enter')
+  await bottom(nav)
+  await viewport(false)
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('pageshow'))
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  await bottom(nav)
+  await expect.poll(() => pane.evaluate(el => el.scrollTop)).toBe(before)
+})
+
+test('keyboard dismissal: long list survives residual document pan after the sheet closes', async ({ page }) => {
+  await page.goto('/')
+  await page.setViewportSize({ width: 375, height: 540 })
+  const pane = page.locator('.page-scroll')
+  for (let i = 0; i < 12; i++) await add(page, '用事' + i)
+  await pane.evaluate(el => el.scrollTop = 180)
+  const y = await pane.evaluate(el => el.scrollTop)
+  expect(y).toBeGreaterThan(0)
+  await button(page, 'タスクを追加').tap()
+  await page.getByLabel('タスク名').fill('追加分')
+  await button(page, '追加').tap()
+  await expect(page.locator('.sheet')).toHaveCount(0)
+  // Simulate WebKit panning the document independently of the task list.
+  await page.addStyleTag({ content: 'body { height: calc(100% + 90px) }' })
+  const pan = await page.evaluate(() => { window.scrollTo(0, 53); return scrollY })
+  expect(pan).toBeGreaterThan(0)
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0)
+  await expect.poll(() => pane.evaluate(el => el.scrollTop)).toBe(y)
+  await expect.poll(() => page.locator('nav').evaluate(el => el.getBoundingClientRect().bottom)).toBe(540)
 })
