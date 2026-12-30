@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { CalendarDays, CalendarRange, Check, Plus, Settings2, Sparkles } from 'lucide-react'
 import { useAddScroll } from './components/useAddScroll'
 import { useScreenSwipe } from './components/useScreenSwipe'
-import { addTask, belongs, changeDate, formatDate, futureRange, iso, localDate, moveSomeday, moveTask, moveWithinDate, moveTomorrowToToday, nextMidnight, offsetDate, preserveTomorrowMoves, tabs, toggleImportance, updateTask, restore as restoreTask, retention, colors,
+import { addTask, belongs, changeDate, formatDate, futureRange, iso, localDate, moveSomeday, moveWithinDate, moveTomorrowToToday, nextMidnight, offsetDate, preserveTomorrowMoves, tabs, toggleImportance, updateTask, restore as restoreTask, retention, setSubtask,
   type Data, type Tab, type Task } from './data/model'
 import { jsonRecoveryKey, readLocalValue, readBackup, update, type Change } from './data/storage'
 import { Settings } from './screens/Settings'
@@ -142,30 +142,6 @@ export default function App() {
       if (undo?.id === task.id) setUndo(undefined)
     }
   }
-  function toggle(id: string) {
-    return save(current => ({ ...current, groups: current.groups.map(group => group.id === id
-      ? { ...group, collapsed: !group.collapsed } : group) }))
-  }
-  function openTask(task: Task) { setDetail({ task, snapshot: data! }) }
-  async function editGroup(id: string | null, patch: Partial<Data['groups'][number]>) {
-    let problem: string | undefined
-    const saved = await save(current => {
-      const name = patch.name?.trim()
-      if (patch.name !== undefined && (!name || [...name].length > 10)) problem = 'グループ名は1〜10文字で入力してください。'
-      else if (name && (name === '未分類' || current.groups.some(group => group.id !== id && group.name === name))) {
-        problem = '同じ名前のグループがあります。'
-      } else if (patch.color && current.groups.some(group => group.id !== id && group.color === patch.color)) {
-        problem = 'この色はすでに使用されています。'
-      }
-      if (problem) return current
-      if (id !== null) return { ...current, groups: current.groups.map(group => group.id === id
-        ? { ...group, ...patch, name: name ?? group.name } : group) }
-      const color = colors.find(color => !current.groups.some(group => group.color === color))
-      if (!color || !name) { problem = 'グループは12個まで追加できます。'; return current }
-      return { ...current, groups: [...current.groups, { id: crypto.randomUUID(), name, color, collapsed: false }] }
-    })
-    return problem ?? (saved ? undefined : 'グループを保存できませんでした。')
-  }
   async function exportData() {
     const saved = await save(current => ({ ...current, settings: { ...current.settings, lastBackup: iso() } }))
     if (!saved) return
@@ -193,7 +169,7 @@ export default function App() {
   async function importData(file: File) {
     try {
       const imported = readBackup(await file.text())
-      if (!confirm('現在のタスク・グループ・設定をすべてバックアップの内容で置き換えますか？')) return
+      if (!confirm('現在のタスク・設定をすべてバックアップの内容で置き換えますか？')) return
       if (await save(current => preserveTomorrowMoves(current, imported), jsonRecoveryKey)) {
         resetAfterRestore()
         setMessage('バックアップを復元しました')
@@ -212,7 +188,10 @@ export default function App() {
   }
 
   const actions: Actions = {
-    open: openTask, complete: task => leave(task, false), remove: task => leave(task, true),
+    open: task => setDetail({ task, snapshot: data }), complete: task => leave(task, false), remove: task => leave(task, true),
+    subtask: (task, id, checked) => { void patch(task.id, row => ({
+      ...row, checklist: setSubtask(row.checklist, id, checked),
+    })) },
     importance: task => { void save(current => toggleImportance(current, task.id)) },
   }
 
@@ -221,14 +200,14 @@ export default function App() {
       <div className="brand"><span className="brand-mark"><Check size={17} strokeWidth={3} /></span><span>MyTodo</span></div>
       <button className="icon-button settings-button" aria-label="設定" onClick={() => setSettings(true)}><Settings2 size={20} /></button>
     </header>
-    <main {...swipe.handlers} className={tab === '明日以降' ? 'main main-future' : 'main'}>
+    <main {...swipe.handlers} className="main">
       <div className="page-title"><h1>{tab}</h1>{tab === '今日' && <span>{formatDate(today)}</span>}</div>
       {remind && <div className="backup-reminder"><button onClick={() => setSettings(true)}>JSONバックアップを保存する</button>
         <button className="icon-button" aria-label="案内を閉じる" onClick={() => setBackupDismissed(true)}>×</button></div>}
       <div key={tab} className={direction.current}>
         <Todo onDragState={swipe.onDragState} data={view} tab={tab} today={today} visible={visible}
           completed={visibleCompleted} completedOpen={completedOpen} onCompletedToggle={setCompletedOpen}
-          toggle={toggle} restore={restore} animations={animations}
+          restore={restore} animations={animations}
           onAddDate={(date, anchor) => { addScroll.capture(anchor); setAdding({ date }) }}
           onMoveTomorrow={date => {
             const clickedAt = new Date()
@@ -236,45 +215,31 @@ export default function App() {
             if (offsetDate(clickedDay, 1) !== date) { void save(); return }
             void save(current => localDate() === clickedDay ? moveTomorrowToToday(current, clickedAt) : current)
           }}
-          move={async (task, group, before, date) => {
+          move={async (task, before, date) => {
             const saved = await save(current => tab === '将来' ? moveSomeday(current, task.id, before) : date
               ? (date > localDate() ? moveWithinDate(current, task.id, date, before) : current)
-              : moveTask(current, task.id, group, before))
+              : moveWithinDate(current, task.id, today, before))
             if (saved) animate(task.id, 'entering')
           }}
           actions={actions} />
       </div>
     </main>
-    {!overlay && tab !== '明日以降' && <button className="fab" aria-label="タスクを追加"
-      onClick={() => { addScroll.capture(); setAdding({}) }}><Plus size={27} /></button>}
     {!overlay && <nav className="page-tabs" aria-label="ページ切り替え">
       {tabs.map(page => {
         const Icon = tabIcons[page]
         return <button key={page} type="button" aria-current={tab === page ? 'page' : undefined}
           onClick={() => swipe.select(page)}><Icon size={21} aria-hidden="true" /><span>{page}</span></button>
       })}
+      <div className="add-slot">{tab !== '明日以降' && <button className="fab" aria-label="タスクを追加"
+        onClick={() => { addScroll.capture(); setAdding({}) }}><Plus size={26} /></button>}</div>
     </nav>}
     {settings && <Settings data={view} onClose={() => setSettings(false)} trash={trash}
       undated={active.filter(task => task.date === null && !task.someday)} taskActions={actions}
-      onGroup={editGroup} restore={restore}
-      onGroups={ids => save(current => {
-        const rank = new Map(ids.map((id, index) => [id, index]))
-        return { ...current, groups: [...current.groups].sort((a, b) => (rank.get(a.id) ?? 99) - (rank.get(b.id) ?? 99)) }
-      })}
-      deleteGroup={id => save(current => {
-        let order = Math.max(-1, ...current.tasks.filter(task => task.groupId === null).map(task => task.order)) + 1
-        const displaced = current.tasks.filter(task => task.groupId === id && !task.someday).sort((a, b) => a.order - b.order)
-        const positions = new Map(displaced.map(task => [task.id, order++]))
-        return {
-          ...current, groups: current.groups.filter(group => group.id !== id),
-          tasks: current.tasks.map(task => task.groupId === id ? { ...task, groupId: null,
-            order: positions.get(task.id) ?? task.order, updatedAt: iso() } : task),
-        }
-      })}
+      restore={restore}
       purge={task => save(current => ({ ...current, tasks: current.tasks.filter(row => row.id !== task.id || !row.deletedAt) }))}
       onExport={exportData} onRecovery={exportRecovery} onImport={importData}
       cloudBackup={<CloudBackupPanel key={cloud.user?.id ?? 'guest'} cloud={cloud} />} />}
-    {adding && <AddTask tab={tab} today={today} initialDate={adding.date} groups={data.groups} onClose={() => setAdding(undefined)}
+    {adding && <AddTask tab={tab} today={today} initialDate={adding.date} onClose={() => setAdding(undefined)}
       onAdd={async task => {
         const saved = await save(current => addTask(current, task, tab === '今日' && task.date === localDate()))
         if (saved && belongs(task, tab, today)) {
@@ -284,10 +249,9 @@ export default function App() {
         return Boolean(saved)
       }} />}
     {detail && <TaskDetail key={detail.task.id} task={detail.task} today={today}
-      groupName={view.groups.find(group => group.id === detail.task.groupId)?.name}
       onClose={() => setDetail(undefined)}
       onSave={changes => patch(detail.task.id, row => {
-        if (row.completed || row.deletedAt) return row
+        if (row.deletedAt || (row.completed && !changes.checklist)) return row
         return { ...(changes.date ? changeDate(row, changes.date) : row), ...changes }
       })} />}
     {(error || message || undo) && <div className="toast" role={error ? 'alert' : 'status'}>

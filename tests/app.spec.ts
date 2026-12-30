@@ -25,23 +25,12 @@ async function swipeTo(page: Page, tab: '今日' | '明日以降' | '将来') {
     Promise.all(element.getAnimations().map(animation => animation.finished)))
 }
 
-async function add(page: Page, title: string, group?: string) {
+async function add(page: Page, title: string) {
   await button(page, 'タスクを追加').click()
   const sheet = page.getByRole('dialog', { name: 'タスクを追加' })
   await sheet.getByLabel('タスク名').fill(title)
-  if (group) {
-    await sheet.getByText('詳細設定').click()
-    await sheet.getByLabel('グループ').selectOption({ label: group })
-  }
   await sheet.getByRole('button', { name: '追加', exact: true }).click()
   await expect(sheet).toBeHidden()
-}
-
-async function createGroup(page: Page, name: string) {
-  await button(page, 'グループを追加').click()
-  await page.getByLabel('新しいグループ名').fill(name)
-  await button(page, '追加').click()
-  await expect(button(page, name)).toBeVisible()
 }
 
 test('mobile lifecycle, autosave, dates, reload and offline startup', async ({ page, context }) => {
@@ -90,11 +79,11 @@ test('mobile lifecycle, autosave, dates, reload and offline startup', async ({ p
   await expect(button(page, '買い物')).toHaveCount(0)
   await swipeTo(page, '今日')
   await card(page, '買い物').getByRole('button', { name: '完了にする' }).click()
-  await page.getByText('完了済み（1件）').click()
+  await page.getByText('完了済み（2件）').click()
   await button(page, '買い物').click()
   await expect(page.getByLabel('タスク名')).not.toBeEditable()
   await button(page, 'シートを閉じる').click()
-  await button(page, '戻す').click()
+  await page.locator('.history-row').filter({ has: button(page, '買い物') }).getByText('戻す').click()
   await card(page, '買い物').getByRole('button', { name: '削除', exact: true }).click()
   await button(page, '元に戻す').click()
   await expect(page.locator('.toast')).toHaveCount(0)
@@ -110,7 +99,7 @@ test('mobile lifecycle, autosave, dates, reload and offline startup', async ({ p
 test('future headings list every date and allow quick-add with an editable, required date', async ({ page }) => {
   const dates = futureDates(localDate())
   await page.goto('/')
-  await expect(page.getByRole('navigation').getByRole('button')).toHaveText(['今日', '明日以降', '将来'])
+  await expect(page.locator('nav > button')).toHaveText(['今日', '明日以降', '将来'])
   await expect(page.locator('main').getByRole('button', { name: /^(今日|明日以降|カレンダー)$/ })).toHaveCount(0)
   await expect(button(page, 'カレンダー')).toHaveCount(0)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('今日')
@@ -253,22 +242,13 @@ test('unfinished deletion offers undo for exactly two seconds and still supports
   await expect(page.locator('.toast')).toHaveCount(0)
 })
 
-test('new Today tasks lead the list with their group intact', async ({ page }) => {
+test('new Today tasks lead the unified list', async ({ page }) => {
   await page.goto('/')
-  await button(page, '設定').tap()
-  await createGroup(page, '仕事')
-  await button(page, 'シートを閉じる').tap()
-  await add(page, '既存の仕事', '仕事')
-  await add(page, '新しいグループなし')
-  const names = page.locator('main .task-name')
-  await expect(names.first()).toHaveText('新しいグループなし')
-  await page.getByRole('button', { name: /仕事\s*1/ }).tap()
-  await add(page, '新しい仕事', '仕事')
-  await expect(names.first()).toHaveText('新しい仕事')
-  await expect(page.locator('.task-group').filter({ hasText: '仕事' }).locator('.task-name'))
-    .toHaveText(['新しい仕事', '既存の仕事'])
+  for (const title of ['一', '二', '三']) await add(page, title)
+  await add(page, '既存の仕事')
+  await add(page, '新しい仕事')
   await page.reload()
-  await expect(names.first()).toHaveText('新しい仕事')
+  await expect(page.locator('.task-name')).toHaveText(['新しい仕事', '既存の仕事', '三', '二', '一'])
 })
 
 async function overshoot(page: Page, source: string, edge: string, side: 'before' | 'after') {
@@ -416,7 +396,8 @@ test('someday tasks move both ways, persist, can be reordered, and restore after
   await expect(nav.getByRole('button', { name: '将来' })).toHaveAttribute('aria-current', 'page')
   await expect(card(page, 'いつか学ぶ').getByRole('button', { name: '重要' })).toHaveCount(0)
   const fab = (await button(page, 'タスクを追加').boundingBox())!
-  expect(fab.y + fab.height).toBeLessThan((await nav.boundingBox())!.y)
+  expect(fab.y).toBeGreaterThanOrEqual((await nav.boundingBox())!.y)
+  expect(fab.y + fab.height).toBeLessThanOrEqual(850)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   await add(page, '新しい目標')
   const names = page.locator('main .drag-slot .task-name')
@@ -435,15 +416,15 @@ test('someday tasks move both ways, persist, can be reordered, and restore after
   await expect(names).toHaveText(['いつか学ぶ', '新しい目標'])
   await card(page, '新しい目標').getByRole('button', { name: '完了にする' }).click()
   await nav.getByRole('button', { name: '今日' }).click()
-  await page.getByText('完了済み（1件）').click()
-  await button(page, '戻す').click()
+  await page.getByText('完了済み（2件）').click()
+  await page.locator('.history-row').filter({ has: button(page, '新しい目標') }).getByText('戻す').click()
   await nav.getByRole('button', { name: '将来' }).click()
   await expect(names).toHaveText(['いつか学ぶ', '新しい目標'])
 
   await button(page, 'いつか学ぶ').click()
   await expect(nav).toHaveCount(0)
   await expect(detail.getByLabel('メモ')).toHaveValue('元のメモ')
-  await expect(detail.getByLabel('チェック項目名')).toHaveValue('本を読む')
+  await expect(detail.locator('.done-items')).toContainText('本を読む')
   await expect(detail.getByRole('button', { name: /重要/ })).toHaveCount(0)
   await detail.getByRole('button', { name: '実施日を決める' }).click()
   await picker.getByRole('button', { name: '前の月' }).click()
@@ -462,7 +443,7 @@ test('someday tasks move both ways, persist, can be reordered, and restore after
   await expect(card(page, 'いつか学ぶ')).toBeVisible()
   await button(page, 'いつか学ぶ').click()
   await expect(detail.getByLabel('メモ')).toHaveValue('元のメモ')
-  await expect(detail.getByRole('checkbox', { name: '本を読む' })).toBeChecked()
+  await expect(detail.locator('.done-items')).toContainText('本を読む')
   await detail.locator('.detail-meta button').first().click()
   await picker.getByRole('button', { name: '将来', exact: true }).click()
   await button(page, 'シートを閉じる').click()
@@ -600,8 +581,8 @@ test('version 1 backup preserves undated tasks, sorting settings, and dates outs
   await button(page, '既存の未設定タスク').click()
   const detail = page.getByRole('dialog', { name: 'タスクの詳細' })
   await expect(detail.getByRole('button', { name: '日付未設定' })).toBeVisible()
-  await expect(detail.getByText('仕事', { exact: true })).toBeVisible()
-  await expect(detail.getByLabel('チェック項目名')).toHaveValue('元の項目')
+  await expect(detail.getByText('仕事', { exact: true })).toHaveCount(0)
+  await expect(detail.locator('.done-items')).toContainText('元の項目')
   await expect(detail.getByRole('button', { name: /重要/ })).toHaveCount(0)
   await expect(detail.getByLabel('メモ')).toHaveValue('元のメモ')
   await detail.getByRole('button', { name: 'シートを閉じる' }).click()
@@ -657,10 +638,16 @@ test('touch drag inserts at a line within a date and across dates including empt
     await expect(page.locator('.floating-card')).toHaveCount(0)
     await expect(page.getByRole('dialog')).toHaveCount(0)
   }
-  await drag('複合機', card(page, 'ジム'), -2)
+  await button(page, 'ジム').click()
+  const sheet = page.getByRole('dialog')
+  await sheet.getByLabel('新しい項目').fill('運動靴')
+  await sheet.getByRole('button', { name: 'チェック項目を追加' }).click()
+  await button(page, 'シートを閉じる').click()
+  await drag('複合機', card(page, 'ジム'), -1)
   await expect(first.locator('.task-name')).toHaveText(['複合機', 'ジム'])
   await drag('ジム', second.locator('h2 button'), .85)
   await expect(second.locator('.task-name')).toHaveText(['ジム'])
+  await expect(second.getByRole('checkbox', { name: '運動靴' })).toBeVisible()
   await drag('ジム', card(page, '買い物'), .2)
   await expect(third.locator('.task-name')).toHaveText(['ジム', '買い物'])
   await page.reload()
@@ -745,57 +732,7 @@ test('first launch after several days rolls tasks forward without changing impor
   await expect(next.locator('.detail-meta button').first()).toHaveText(formatDate('2026-11-28'))
 })
 
-test('group management, collapse persistence and touch long-press behavior', async ({ page, context }) => {
-  await page.goto('/')
-  await button(page, '設定').click()
-  await createGroup(page, '仕事')
-  await createGroup(page, '生活')
-  const groupRow = page.locator('.sortable-row').filter({ has: button(page, '生活') })
-  const workRow = page.locator('.sortable-row').filter({ has: button(page, '仕事') })
-  const source = (await groupRow.boundingBox())!
-  const target = (await workRow.boundingBox())!
-  await page.mouse.move(source.x + 30, source.y + 24)
-  await page.mouse.down()
-  await page.waitForTimeout(460)
-  await page.mouse.move(target.x + 30, target.y + 20, { steps: 10 })
-  await page.mouse.up()
-  await expect(page.locator('.settings-row .text-button').first()).toHaveText('生活')
-  await button(page, 'シートを閉じる').click()
-  await add(page, '提出', '仕事')
-  await add(page, '水やり', '生活')
-
-  const task = card(page, '提出')
-  const original = (await task.boundingBox())!
-  const group = (await page.locator('.group-heading').filter({ hasText: '生活' }).boundingBox())!
-  const touch = await context.newCDPSession(page)
-  await touch.send('Input.dispatchTouchEvent', {
-    type: 'touchStart', touchPoints: [{ x: original.x + 10, y: original.y + 20 }],
-  })
-  await page.waitForTimeout(460)
-  await expect(page.locator('.floating-card')).toBeVisible()
-  await touch.send('Input.dispatchTouchEvent', {
-    type: 'touchMove', touchPoints: [{ x: group.x + 12, y: group.y + 25 }],
-  })
-  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-  await expect(page.locator('.task-group').filter({ hasText: '生活' }).getByRole('button', { name: '提出' })).toBeVisible()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-  await expect(page.locator('.floating-card')).toHaveCount(0)
-  await page.getByRole('button', { name: /生活\s*2/ }).click()
-  await expect(card(page, '提出')).toHaveCount(0)
-  await page.reload()
-  await expect(page.getByRole('button', { name: /生活\s*2/ })).toHaveAttribute('aria-expanded', 'false')
-  await expect(card(page, '提出')).toHaveCount(0)
-  await page.getByRole('button', { name: /生活\s*2/ }).click()
-  await expect(card(page, '提出')).toBeVisible()
-  await button(page, '設定').click()
-  await button(page, '生活のメニュー').click()
-  await button(page, 'グループを削除').click()
-  await button(page, 'シートを閉じる').click()
-  await expect(page.locator('.ungrouped-tasks').getByRole('button', { name: '提出' })).toBeVisible()
-  await expect(page.getByText('未分類')).toHaveCount(0)
-})
-
-test('legacy group-less tasks stay visible and can be reordered and moved in both directions', async ({ page }) => {
+test('legacy groups merge into one draggable list', async ({ page }) => {
   await page.goto('/')
   const legacy = fresh()
   legacy.settings.ungroupedCollapsed = true
@@ -815,7 +752,7 @@ test('legacy group-less tasks stay visible and can be reordered and moved in bot
   await button(page, '閉じる').click()
   await expect(page.getByText('未分類')).toHaveCount(0)
   await button(page, 'シートを閉じる').click()
-  const cards = page.locator('.ungrouped-tasks .task-name')
+  const cards = page.locator('main .task-name')
   await expect(page.locator('main .task-name')).toHaveText(['買い物', '勉強', '風呂'])
   async function drag(name: string, destination: ReturnType<Page['locator']>, fraction: number) {
     const from = (await card(page, name).boundingBox())!
@@ -832,16 +769,10 @@ test('legacy group-less tasks stay visible and can be reordered and moved in bot
     await expect(page.locator('.floating-card')).toHaveCount(0)
   }
   await drag('勉強', card(page, '買い物'), .2)
-  await expect(cards).toHaveText(['勉強', '買い物'])
-  await drag('勉強', page.locator('.group-heading'), .5)
-  await expect(page.locator('.task-group .task-name')).toHaveText(['勉強', '風呂'])
-  await drag('買い物', page.locator('.group-heading'), .5)
-  await expect(cards).toHaveCount(0)
-  await drag('風呂', page.locator('.ungrouped-target'), .5)
-  await expect(cards).toHaveText(['風呂'])
+  await expect(cards).toHaveText(['勉強', '買い物', '風呂'])
+  await drag('風呂', card(page, '勉強'), .2)
   await page.reload()
-  await expect(cards).toHaveText(['風呂'])
-  await expect(page.locator('main .task-name')).toHaveCount(3)
+  await expect(cards).toHaveText(['風呂', '勉強', '買い物'])
 })
 
 test('backup is downloadable and import replaces atomically after validation', async ({ page }) => {
@@ -936,4 +867,67 @@ test('future stars preserve scroll and the order within a date', async ({ page }
   await swipeTo(page, '明日以降')
   await expect(star).toHaveAttribute('aria-pressed', 'true')
   await expect(section.locator('.task-name')).toHaveText(['先の予定', '次の予定'])
+})
+
+test('mobile footer and inline subtasks survive reload, undo and parent moves', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 680 })
+  await page.goto('/')
+  const nav = page.locator('nav')
+  async function footer() {
+    await expect.poll(() => nav.evaluate(el => Math.round(el.getBoundingClientRect().bottom - innerHeight))).toBe(0)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  }
+  await footer()
+  const data = fresh()
+  const now = iso()
+  for (let i = 0; i < 22; i++) data.tasks.push({
+    id: String(i), title: '親' + i, date: localDate(), createdAt: now, updatedAt: now,
+    completed: false, completedAt: null, deletedAt: null, note: '', important: false,
+    groupId: null, order: i, checklist: i ? [] : Array.from({ length: 11 }, (_, j) => ({
+      id: String(j), title: j === 10 ? '長い名前'.repeat(20) : '子' + j, checked: false,
+    })),
+  })
+  await button(page, '設定').click()
+  await expect(page.getByText('グループ')).toHaveCount(0)
+  page.once('dialog', dialog => dialog.accept())
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'tasks.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)),
+  })
+  await button(page, '閉じる').click()
+  await button(page, 'シートを閉じる').click()
+  const parent = card(page, '親0')
+  await expect(parent.getByRole('checkbox')).toHaveCount(11)
+  await parent.getByRole('checkbox', { name: '子0' }).tap()
+  await expect(parent.getByRole('checkbox')).toHaveCount(10)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await page.reload()
+  await expect(parent.getByRole('checkbox')).toHaveCount(10)
+  await page.locator('.today-completed summary').click()
+  const row = page.locator('.today-completed .history-row')
+  await expect(row).toContainText('親0子0')
+  await row.getByText('戻す').click()
+  await expect(parent.getByRole('checkbox')).toHaveCount(11)
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
+  await footer()
+  const last = card(page, '親21').locator('.delete')
+  const box = (await last.boundingBox())!
+  expect(box.y + box.height).toBeLessThanOrEqual((await nav.boundingBox())!.y)
+  await last.tap()
+  await button(page, '元に戻す').tap()
+  await button(page, '親0').click()
+  const sheet = page.getByRole('dialog')
+  await sheet.getByRole('checkbox', { name: '子1' }).tap()
+  await sheet.locator('summary').click()
+  await sheet.getByText('戻す').tap()
+  await sheet.getByText('明日', { exact: true }).click()
+  await button(page, 'シートを閉じる').click()
+  await nav.getByText('明日以降').click()
+  await expect(parent.getByRole('checkbox')).toHaveCount(11)
+  await nav.getByText('今日').click()
+  await button(page, 'タスクを追加').tap()
+  await page.setViewportSize({ width: 320, height: 390 })
+  await button(page, 'シートを閉じる').click()
+  await page.setViewportSize({ width: 320, height: 680 })
+  await page.evaluate(() => window.dispatchEvent(new Event('pageshow')))
+  await footer()
 })

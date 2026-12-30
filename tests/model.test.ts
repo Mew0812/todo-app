@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addTask, backup, belongs, changeDate, fresh, futureDates, localDate, maintain, moveSomeday, moveTask, moveWithinDate, moveTomorrowToToday, offsetDate, preserveTomorrowMoves, restore, retention, toggleImportance, updateTask, type Task } from '../src/data/model.ts'
+import { addTask, backup, belongs, changeDate, fresh, futureDates, localDate, maintain, moveSomeday, flattenGroups, setSubtask, moveWithinDate, moveTomorrowToToday, offsetDate, preserveTomorrowMoves, restore, retention, toggleImportance, updateTask, type Task } from '../src/data/model.ts'
 
 const now = new Date('2026-11-19T11:00:00+09:00')
 const timestamp = now.toISOString()
@@ -130,12 +130,25 @@ test('moving to an empty or populated date preserves task details and order on o
   assert.equal(new Set(empty.tasks.map(row => row.id)).size, data.tasks.length)
 })
 
-test('manual move changes group and inserts before the destination task', () => {
-  const data = { ...fresh(), groups: [{ id: 'g', name: '仕事', color: '#a18bfa' as const, collapsed: false }],
-    tasks: [task('a', { groupId: 'g' }), task('b', { groupId: 'g', order: 1 }), task('c')] }
-  const result = moveTask(data, 'c', 'g', 'b')
-  assert.deepEqual(result.tasks.sort((a, b) => a.order - b.order).map(row => [row.id, row.groupId]),
-    [['a', 'g'], ['c', 'g'], ['b', 'g']])
+test('flattening preserves section order and archived tasks; subtask times round trip', () => {
+  const data = fresh()
+  data.groups.push({ id: 'g', name: '仕事', color: '#a18bfa', collapsed: true })
+  const grouped = task('a', { date: today, groupId: 'g', important: true, note: 'memo',
+    checklist: [{ id: 'rice', title: '米', checked: true }, { id: 'tea', title: '茶', checked: false }] })
+  data.tasks.push(grouped, task('b', { date: today, order: 9 }),
+    { ...grouped, id: 'c', completed: true, completedAt: timestamp },
+    { ...grouped, id: 'd', deletedAt: timestamp })
+  const result = flattenGroups(data, today)
+  assert.equal(flattenGroups(result, today), result)
+  assert.deepEqual(result.tasks.map(t => t.groupId), [null, null, null, null])
+  assert.deepEqual(result.tasks[0], { ...grouped, groupId: null, order: 1 })
+  assert.equal(result.tasks[2].completedAt, timestamp)
+  assert.equal(result.tasks[3].deletedAt, timestamp)
+  const saved = updateTask(result, 'a', t => ({ ...t, checklist: setSubtask(t.checklist, 'tea', true) }))
+  const items = backup.parse(JSON.parse(JSON.stringify(saved))).tasks[0].checklist
+  assert.equal(items[0].completedAt, undefined)
+  assert.ok(items[1].completedAt)
+  assert.equal(setSubtask(items, 'tea', false)[1].checked, false)
 })
 
 test('backup rejects duplicate IDs, invalid dates, invalid version and orphaned groups', () => {

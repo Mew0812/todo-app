@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { DndContext, DragOverlay, pointerWithin, rectIntersection, useDraggable, useDroppable,
   type CollisionDetection, type DragEndEvent } from '@dnd-kit/core'
-import { Check, ChevronDown, ListChecks, Star, Trash2 } from 'lucide-react'
-import { formatDate, futureDates, localDate, offsetDate, todayPriority, type Data, type Tab, type Task } from '../data/model'
+import { Check, ListChecks, Star, Trash2 } from 'lucide-react'
+import { formatDate, futureDates, localDate, offsetDate, type Data, type Tab, type Task } from '../data/model'
 import { useLongPressSensors } from '../components/SortableRows'
 
+import { useSubtasks } from '../components/useSubtasks'
+
 type Destination = {
-  groupId: string | null; date?: string; index: number;
-  tasks: Task[]; collapsed: boolean
+  date?: string; index: number;
+  tasks: Task[]
 }
 const collision: CollisionDetection = args => {
   const valid = args.droppableContainers.filter(container => Boolean(container.data.current?.date)
@@ -23,7 +25,7 @@ const collision: CollisionDetection = args => {
   if (hits.length) return hits
 
   // Keep a vertical overshoot attached to the nearest end of a visible list.
-  // Real drop zones (including collapsed groups and empty dates) win first.
+  // Real drop zones (including empty dates) win first.
   let closest: { id: typeof args.active.id; distance: number } | undefined
   for (const container of valid) {
     const target = container.data.current
@@ -45,10 +47,12 @@ export function HistoryRows({ tasks, onOpen, onRestore, onRemove }:
 }
 
 export type Actions = {
+  subtask: (task: Task, id: string, checked: boolean) => void
   open: (task: Task) => void; complete: (task: Task) => void; remove: (task: Task) => void; importance: (task: Task) => void
 }
 
 export function Card({ task, actions, animation, showImportance = false }: { task: Task; actions?: Actions; animation?: string; showImportance?: boolean }) {
+  const { pending, fade } = useSubtasks(task.checklist)
   const progress = task.checklist.filter(item => item.checked).length
   return <article className={`task-card ${showImportance ? 'with-importance' : ''} ${showImportance && task.important ? 'important' : ''} ${animation ?? ''}`}>
     <button className="icon-button complete" aria-label="完了にする" tabIndex={actions ? 0 : -1}
@@ -62,6 +66,15 @@ export function Card({ task, actions, animation, showImportance = false }: { tas
       tabIndex={actions ? 0 : -1} onClick={() => actions?.importance(task)}><Star size={19} fill={task.important ? 'currentColor' : 'none'} /></button>}
     <button className="icon-button delete" aria-label="削除" tabIndex={actions ? 0 : -1}
       onClick={() => actions?.remove(task)}><Trash2 size={18} /></button>
+    {pending.length > 0 && <div className="subtasks">
+      {pending.map(item => <label key={item.id} className={item.checked ? 'leaving' : ''}
+        onMouseDown={event => event.stopPropagation()} onTouchStart={event => event.stopPropagation()}
+        onClick={event => event.stopPropagation()}>
+        <input type="checkbox" disabled={!actions || item.checked} checked={item.checked}
+          onChange={() => { fade(item.id); actions?.subtask(task, item.id, true) }} />
+        <span>{item.title}</span>
+      </label>)}
+    </div>}
   </article>
 }
 
@@ -95,19 +108,19 @@ function DropZone({ id, destination, children, className, edge }:
   </div>
 }
 
-export function Todo({ data, tab, today, visible, completed, onAddDate, onMoveTomorrow, toggle, move, actions, onDragState,
+export function Todo({ data, tab, today, visible, completed, onAddDate, onMoveTomorrow, move, actions, onDragState,
   restore, animations, completedOpen, onCompletedToggle }:
   { data: Data; tab: Tab; today: string; visible: Task[]; completed: Task[];
-    toggle: (group: string) => void
-    onAddDate: (date: string, anchor: HTMLElement) => void; move: (task: Task, group: string | null, before?: string, date?: string) => void; actions: Actions
+    onAddDate: (date: string, anchor: HTMLElement) => void; move: (task: Task, before?: string, date?: string) => void; actions: Actions
     onMoveTomorrow: (date: string) => void
     restore: (task: Task) => void; animations: Record<string, string>; completedOpen: boolean
     onCompletedToggle: (open: boolean) => void; onDragState: (active: boolean) => void }) {
   const [dragging, setDragging] = useState<Task | null>(null)
-  const [destination, setDestination] = useState<Destination | null>(null)
-  const [expanded, setExpanded] = useState<string | null | undefined>()
   const sensors = useLongPressSensors()
-  const groups = data.groups
+  const finished = tab === '今日' ? data.tasks.flatMap(task => task.deletedAt ? [] :
+    task.checklist.filter(item => item.checked && item.completedAt && localDate(new Date(item.completedAt)) === today)
+      .map(item => ({ task, item }))) : []
+  const count = completed.length + finished.length
   const future = tab === '明日以降'
   const dates = useMemo(() => future ? futureDates(today) : [], [future, today])
   const byDate = useMemo(() => {
@@ -137,13 +150,7 @@ export function Todo({ data, tab, today, visible, completed, onAddDate, onMoveTo
     }
   }, [dragging])
 
-  useEffect(() => {
-    if (!dragging || !destination?.collapsed) return
-    const timer = window.setTimeout(() => setExpanded(destination.groupId), 380)
-    return () => window.clearTimeout(timer)
-  }, [dragging, destination])
-
-  function reset() { onDragState(false); setDragging(null); setDestination(null); setExpanded(undefined) }
+  function reset() { onDragState(false); setDragging(null) }
   function finish({ active, over }: DragEndEvent) {
     reset()
     if (!over) return
@@ -153,20 +160,7 @@ export function Todo({ data, tab, today, visible, completed, onAddDate, onMoveTo
     const remaining = target.tasks.filter(row => row.id !== task.id)
     const former = target.tasks.findIndex(row => row.id === task.id)
     const index = target.index - (former >= 0 && former < target.index ? 1 : 0)
-    if (tab === '将来') {
-      if (former !== index) move(task, task.groupId, remaining[index]?.id)
-      return
-    }
-    if (future) {
-      if (target.date !== task.date || former !== index) move(task, task.groupId, remaining[index]?.id, target.date)
-      return
-    }
-    if (task.groupId === target.groupId && former === index) return
-    if (target.groupId !== null && (target.collapsed || (expanded === target.groupId
-      && groups.find(group => group.id === target.groupId)?.collapsed))) {
-      toggle(target.groupId)
-    }
-    move(task, target.groupId, remaining[index]?.id)
+    if (former !== index || (future && target.date !== task.date)) move(task, remaining[index]?.id, target.date)
   }
 
   function sortTasks(tasks: Task[]) {
@@ -181,36 +175,6 @@ export function Todo({ data, tab, today, visible, completed, onAddDate, onMoveTo
     </div>
   }
 
-  function todayList() {
-    const sections = [null, ...groups].map(group => {
-      const tasks = sortTasks(visible.filter(task => task.groupId === (group?.id ?? null)))
-      const priority = tasks.reduce((highest, task) => Math.max(highest, todayPriority(task, today)), 0)
-      return { group, tasks, priority }
-    }).sort((a, b) => b.priority - a.priority)
-    return <div>
-      {sections.map(({ group, tasks }) => {
-        if (!tasks.length && !dragging) return null
-        if (!group) {
-          const target = { groupId: null, index: 0, tasks, collapsed: false }
-          return tasks.length > 0 ? <div key="ungrouped" className="ungrouped-tasks">{taskList(target)}</div>
-            : <DropZone key="ungrouped" id="ungrouped" destination={target} className="ungrouped-target" />
-        }
-        const collapsed = group.collapsed && group.id !== expanded
-        const key = group.id
-        const target = { groupId: group.id, index: 0, tasks, collapsed }
-        return <div className="task-group" key={'group:' + key}>
-          <DropZone id={'heading:' + key} destination={target} className="group-heading">
-            <button aria-expanded={!collapsed} onClick={() => toggle(group.id)}>
-              <i style={{ background: group.color }} /><span>{group.name}</span><small>{tasks.length}</small>
-              <ChevronDown size={16} />
-            </button>
-          </DropZone>
-          {!collapsed && taskList(target)}
-        </div>
-      })}
-    </div>
-  }
-
   return <>
     {!future && !visible.length && <div className="empty">
       <span className="empty-icon"><Check size={27} /></span>
@@ -221,13 +185,10 @@ export function Todo({ data, tab, today, visible, completed, onAddDate, onMoveTo
       onDragStart={({ active }) => {
         onDragState(true)
         setDragging(active.data.current?.task)
-      }}
-      onDragOver={({ over }) => {
-        setDestination(over?.data.current as Destination ?? null)
       }}>
       {future ? dates.map(date => {
         const tasks = byDate.get(date) ?? []
-        const target = { date, groupId: null, tasks, index: 0, collapsed: false }
+        const target = { date, tasks, index: 0 }
         return <section className="date-section" key={date} data-date={date}>
           <DropZone id={'date:' + date} destination={target} className="date-target date-header">
             <h2 className="date-heading"><button onClick={event => {
@@ -241,17 +202,22 @@ export function Todo({ data, tab, today, visible, completed, onAddDate, onMoveTo
           </DropZone>
           {tasks.length > 0 && taskList(target)}
         </section>
-      }) : tab === '将来'
-        ? taskList({ groupId: null, index: 0, tasks: sortTasks(visible.slice()), collapsed: false })
-        : todayList()}
+      }) : taskList({ index: 0, tasks: sortTasks(visible.slice()) })}
       <DragOverlay dropAnimation={{ duration: 200, easing: 'ease-out' }}>
         {dragging && <div className="floating-card" aria-hidden="true"><Card task={dragging} showImportance={tab !== '将来'} /></div>}
       </DragOverlay>
     </DndContext>
-    {tab === '今日' && completed.length > 0 && <details className="today-completed" open={completedOpen}
+    {tab === '今日' && count > 0 && <details className="today-completed" open={completedOpen}
       onToggle={event => onCompletedToggle(event.currentTarget.open)}>
-      <summary>完了済み（{completed.length}件）</summary>
+      <summary>完了済み（{count}件）</summary>
       <HistoryRows tasks={completed} onOpen={actions.open} onRestore={restore} onRemove={actions.remove} />
+      <div className="history-list">{finished.map(({ task, item }) =>
+        <div className="history-row" key={JSON.stringify([task.id, item.id])}>
+          <button className="text-button" onClick={() => actions.open(task)}>
+            <small className="parent-name">{task.title}</small>{item.title}
+          </button>
+          <button className="soft" onClick={() => actions.subtask(task, item.id, false)}>戻す</button>
+        </div>)}</div>
     </details>}
   </>
 }

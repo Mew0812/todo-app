@@ -7,7 +7,7 @@ export type Tab = typeof tabs[number]
 const id = z.string().min(1)
 const timestamp = z.iso.datetime()
 const date = z.iso.date()
-const item = z.object({ id, title: z.string(), checked: z.boolean() })
+const item = z.object({ id, title: z.string(), checked: z.boolean(), completedAt: timestamp.optional() })
 const task = z.object({
   id, title: z.string().trim().min(1), groupId: id.nullable(), date: date.nullable(),
   important: z.boolean(), note: z.string(), checklist: z.array(item),
@@ -79,6 +79,27 @@ const dateFormatter = new Intl.DateTimeFormat('ja-JP', { month: 'numeric', day: 
 export const formatDate = (value: string | null) => value
   ? dateFormatter.format(parseDate(value))
   : '日付未設定'
+export function setSubtask(items: Item[], id: string, checked: boolean): Item[] {
+  return items.map(item => item.id !== id || item.checked === checked ? item
+    : { ...item, checked, completedAt: checked ? iso() : undefined })
+}
+
+// Preserve the old Today section order, including collapsed rows.
+export function flattenGroups(data: Data, today = localDate()): Data {
+  if (!data.groups.length && !data.tasks.some(row => row.groupId !== null)) return data
+  const rows = data.tasks.filter(row => belongs(row, '今日', today)).sort((a, b) => a.order - b.order)
+  const sections = [null, ...data.groups.map(group => group.id)].map(id => {
+    const tasks = rows.filter(row => row.groupId === id)
+    return { tasks, priority: tasks.reduce((n, row) => Math.max(n, todayPriority(row, today)), 0) }
+  })
+  const ordered = sections.sort((a, b) => b.priority - a.priority).flatMap(section => section.tasks)
+  if (ordered.length !== rows.length) throw new Error('旧グループの所属を確認できません。')
+  const positions = new Map(ordered.map((row, index) => [row.id, index]))
+  return { ...data, groups: [], tasks: data.tasks.map(row => ({
+    ...row, groupId: null, order: positions.get(row.id) ?? row.order,
+  })) }
+}
+
 export function maintain(data: Data, now = new Date()): Data {
   if ('sort' in data.settings) {
     const { sort: _obsolete, ...settings } = data.settings
@@ -134,19 +155,13 @@ export function todayPriority(task: Task, today: string) {
 }
 
 export function addTask(data: Data, task: Task, atTop: boolean): Data {
-  const groupId = data.groups.some(group => group.id === task.groupId) ? task.groupId : null
-  if (task.someday) return prependSomeday(data, { ...task, groupId })
+  if (task.someday) return prependSomeday(data, task)
   const order = data.tasks.reduce((next, row) => Math.max(next, row.order + 1), 0)
-  if (!atTop) return { ...data, tasks: [...data.tasks, { ...task, groupId, order }] }
+  if (!atTop) return { ...data, tasks: [...data.tasks, { ...task, order }] }
 
-  const todayTop = data.tasks.reduce((next, row) => Math.max(next, (row.todayTop ?? 0) + 1), 1)
-  // Make room in the date/group's manual order while retaining existing relative positions.
-  const tasks = data.tasks.map(row => !row.someday && row.groupId === groupId && row.date === task.date
+  const tasks = data.tasks.map(row => !row.someday && row.date === task.date
     ? { ...row, order: row.order + 1 } : row)
-  return {
-    ...data, tasks: [...tasks, { ...task, groupId, order: 0, todayTop }],
-    groups: data.groups.map(group => group.id === groupId && group.collapsed ? { ...group, collapsed: false } : group),
-  }
+  return { ...data, tasks: [...tasks, { ...task, order: 0 }] }
 }
 
 function prependSomeday(data: Data, task: Task): Data {
@@ -174,10 +189,9 @@ export function changeDate(task: Task, date: string): Task {
   return !task.someday && task.date === date ? task : { ...task, date, someday: undefined, todayTop: undefined }
 }
 
-export function moveWithinDate(data: Data, id: string, date: string, beforeId?: string, groupId?: string | null): Data {
+export function moveWithinDate(data: Data, id: string, date: string, beforeId?: string): Data {
   const ordered = [...data.tasks].sort((a, b) => a.order - b.order)
   const eligible = (task: Task) => !task.someday && task.date === date && !task.completed && !task.deletedAt
-    && (groupId === undefined || task.groupId === groupId)
   const moved = ordered.find(task => task.id === id && !task.someday && task.date && !task.completed && !task.deletedAt)
   if (!moved) return data
   const sameDay = ordered.filter(task => eligible(task) && task.id !== id)
@@ -206,16 +220,4 @@ export function toggleImportance(data: Data, id: string): Data {
 }
 export function restore(task: Task, fromTrash = false): Task {
   return fromTrash ? { ...task, deletedAt: null } : { ...task, completed: false, completedAt: null }
-}
-export function moveTask(data: Data, id: string, groupId: string | null, beforeId?: string, date?: string): Data {
-  const task = data.tasks.find(t => t.id === id)
-  if (!task || task.someday || (groupId !== null && !data.groups.some(g => g.id === groupId))) return data
-  const ordered = data.tasks.filter(t => !t.someday && t.id !== id && t.groupId === groupId)
-    .sort((a, b) => a.order - b.order)
-  const index = ordered.findIndex(t => t.id === beforeId)
-  ordered.splice(index < 0 ? ordered.length : index, 0, {
-    ...task, groupId, date: date ?? task.date, todayTop: undefined, updatedAt: iso(),
-  })
-  const updates = new Map(ordered.map((t, order) => [t.id, { ...t, order }]))
-  return { ...data, tasks: data.tasks.map(t => updates.get(t.id) ?? t) }
 }

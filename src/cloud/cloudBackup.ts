@@ -100,7 +100,7 @@ export class CloudBackup {
           }
           // Default exercises/stores are not evidence of user records. Never upload an empty replacement.
           if (!local.tasks.length && !local.groups.length) {
-            this.publish({message: '端末にタスクとグループがないため、クラウドへの追加保存を停止しています。必要ならバックアップ履歴から復元してください。', conflict: undefined})
+            this.publish({message: '端末にタスクがないため、クラウドへの追加保存を停止しています。必要ならバックアップ履歴から復元してください。', conflict: undefined})
             return
           }
           pending = {id: backupId(), data: local, expected: latest?.id ?? null, automatic:automatic && !meta.retryManual}

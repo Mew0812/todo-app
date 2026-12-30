@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import 'fake-indexeddb/auto'
 import { CloudBackup, DAY, validCloudData, type CloudMeta, type CloudRow } from '../src/cloud/cloudBackup.ts'
 import { fresh, iso, type Data } from '../src/data/model.ts'
-import { jsonRecoveryKey, readLocalValue, restoreCloud, update } from '../src/data/storage.ts'
+import { writeLocalValue, jsonRecoveryKey, readLocalValue, restoreCloud, update } from '../src/data/storage.ts'
 
 function sample(title: string): Data {
   const data = fresh()
@@ -88,13 +88,13 @@ test('cloud restore saves a complete local snapshot and rolls back all writes if
   await assert.rejects(restoreCloud(target, key, {}, () => false))
   assert.deepEqual(await readLocalValue('current'), original)
   const restored = await restoreCloud(target, key, { head: 'new' }, () => true)
-  assert.deepEqual(restored, target)
-  assert.deepEqual(await readLocalValue('current'), target)
+  assert.deepEqual(restored, { ...target, groups: [], tasks: [{ ...target.tasks[0], groupId: null }] })
+  assert.deepEqual(await readLocalValue('current'), restored)
   assert.deepEqual(await readLocalValue(key + ':before-restore'), original)
   assert.deepEqual(await readLocalValue(key), { head: 'new' })
 })
 
-test('reading an existing IndexedDB record preserves tasks, completion history, trash, groups and settings', async () => {
+test('reading an existing IndexedDB record archives the grouped original and preserves active, completed and deleted tasks', async () => {
   const existing = sample('ゴミ箱')
   existing.tasks.push(
     { ...existing.tasks[0], id: 'completed', title: '完了履歴', order: 3, deletedAt: null },
@@ -102,9 +102,14 @@ test('reading an existing IndexedDB record preserves tasks, completion history, 
       completed: false, completedAt: null, todayTop: 2 },
   )
   existing.settings.lastBackup = iso()
-  await update(() => existing)
-  assert.deepEqual(await update(), existing)
+  await writeLocalValue('current', existing)
+  await assert.rejects(update(() => { throw new Error('migration interrupted') }))
   assert.deepEqual(await readLocalValue('current'), existing)
+  const migrated = { ...existing, groups: [], tasks: existing.tasks.map(t => ({ ...t, groupId: null })) }
+  assert.deepEqual(await update(), migrated)
+  assert.deepEqual(await update(), migrated)
+  assert.deepEqual(await readLocalValue('current'), migrated)
+  assert.deepEqual(await readLocalValue('migration:before-flat-list'), existing)
 })
 
 test('an approved request that loses its response retries even while the conflict notice is visible', async () => {

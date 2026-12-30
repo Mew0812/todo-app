@@ -1,12 +1,14 @@
 import { useRef, useState } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
-import { formatDate, iso, localDate, offsetDate, type Data, type Tab, type Task } from '../data/model'
+import { formatDate, iso, localDate, offsetDate, setSubtask, type Data, type Tab, type Task } from '../data/model'
 import { DatePicker } from '../components/DatePicker'
 import { Sheet } from '../components/Sheet'
 import { SortableRows } from '../components/SortableRows'
 
-export function AddTask({ tab, today, initialDate, groups, onClose, onAdd }:
-  { tab: Tab; today: string; initialDate?: string; groups: Data['groups']; onClose: () => void; onAdd: (task: Task) => Promise<boolean> }) {
+import { useSubtasks } from '../components/useSubtasks'
+
+export function AddTask({ tab, today, initialDate, onClose, onAdd }:
+  { tab: Tab; today: string; initialDate?: string; onClose: () => void; onAdd: (task: Task) => Promise<boolean> }) {
   const future = tab === '明日以降'
   const someday = tab === '将来'
   const [busy, setBusy] = useState(false)
@@ -25,7 +27,7 @@ export function AddTask({ tab, today, initialDate, groups, onClose, onAdd }:
       const now = iso()
       const success = await onAdd({
         id: crypto.randomUUID(), title, date, someday: someday ? true : undefined,
-        groupId: String(form.get('group') ?? '') || null,
+        groupId: null,
         important: false, note: String(form.get('note') ?? ''), checklist: [],
         createdAt: now, updatedAt: now, completedAt: null, deletedAt: null, completed: false, order: 0,
       })
@@ -45,8 +47,6 @@ export function AddTask({ tab, today, initialDate, groups, onClose, onAdd }:
         <div className="form-stack disclosure-body">
           {!future && !someday && <label>予定日<input type="date" name="date" min={minimum} defaultValue={today} required
             onInvalid={event => { const details = event.currentTarget.closest('details'); if (details) details.open = true }} /></label>}
-          {!someday && <label>グループ<select name="group"><option value="">グループなし</option>
-            {groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}</select></label>}
           <label>メモ<textarea name="note" rows={3} /></label>
         </div>
       </details>
@@ -55,14 +55,16 @@ export function AddTask({ tab, today, initialDate, groups, onClose, onAdd }:
   </Sheet>
 }
 
-export function TaskDetail({ task, today, groupName, onClose, onSave }:
-  { task: Task; today: string; groupName?: string; onClose: () => void; onSave: (patch: Partial<Task>) => Promise<Data | undefined> }) {
+export function TaskDetail({ task, today, onClose, onSave }:
+  { task: Task; today: string; onClose: () => void; onSave: (patch: Partial<Task>) => Promise<Data | undefined> }) {
   const [draft, setDraft] = useState(task)
   const [name, setName] = useState(task.title)
   const [newItem, setNewItem] = useState('')
   const [picker, setPicker] = useState(false)
   const [changingDate, setChangingDate] = useState(false)
   const listInput = useRef<HTMLInputElement>(null)
+  const { pending, fade } = useSubtasks(draft.checklist)
+  const done = draft.checklist.filter(item => item.checked)
   const readOnly = draft.completed
   const showToday = draft.someday || !draft.date || draft.date > today
   const pendingEdits = useRef(new Map<keyof Task, Partial<Task>>())
@@ -112,7 +114,6 @@ export function TaskDetail({ task, today, groupName, onClose, onSave }:
           {!draft.someday && <button type="button" className="soft" disabled={changingDate}
             onClick={() => schedule(null)}>将来</button>}
         </>}
-        {!draft.someday && groupName && <span>{groupName}</span>}
       </div>
       <section className="detail-section">
         <h3>メモ</h3>
@@ -120,16 +121,20 @@ export function TaskDetail({ task, today, groupName, onClose, onSave }:
           onChange={event => edit({ note: event.target.value })} />
       </section>
       <section className="detail-section">
-        <h3>チェックリスト {draft.checklist.length > 0 &&
+        <h3>サブタスク {draft.checklist.length > 0 &&
           <span className="muted">{draft.checklist.filter(item => item.checked).length}/{draft.checklist.length}</span>}</h3>
         <div className="disclosure-body">
-          {readOnly ? draft.checklist.map(item => <div key={item.id} className="checklist-row">
+          {readOnly ? pending.map(item => <div key={item.id} className="checklist-row">
             <input type="checkbox" checked={item.checked} disabled /><span>{item.title}</span>
-          </div>) : <SortableRows items={draft.checklist} onMove={checklist => edit({ checklist })}
-            render={item => <div className="checklist-row">
+          </div>) : <SortableRows items={pending} onMove={rows => {
+            let index = 0
+            const active = rows.filter(item => !item.checked)
+            edit({ checklist: draft.checklist.map(item => item.checked ? item : active[index++]) })
+          }}
+            render={item => <div className={item.checked ? 'checklist-row leaving' : 'checklist-row'}>
               <input type="checkbox" aria-label={item.title || '項目をチェック'} checked={item.checked}
-                onChange={event => edit({ checklist: draft.checklist.map(row => row.id === item.id
-                  ? { ...row, checked: event.target.checked } : row) })} />
+                onTouchStart={event => event.stopPropagation()} onMouseDown={event => event.stopPropagation()}
+                onChange={() => { fade(item.id); edit({ checklist: setSubtask(draft.checklist, item.id, true) }) }} />
               <input value={item.title} aria-label="チェック項目名" enterKeyHint="done"
                 onChange={event => edit({ checklist: draft.checklist.map(row => row.id === item.id
                   ? { ...row, title: event.target.value } : row) })} />
@@ -146,6 +151,13 @@ export function TaskDetail({ task, today, groupName, onClose, onSave }:
             onKeyDown={event => { if (event.key === 'Enter') event.stopPropagation() }}
             onChange={event => setNewItem(event.target.value)} />
             <button className="icon-button" aria-label="チェック項目を追加"><Plus /></button></form>}
+          {done.length > 0 && <details className="done-items">
+            <summary>完了済み（{done.length}件）</summary>
+            {done.map(item => <div className="checklist-row" key={item.id}>
+              <span>{item.title}</span>
+              <button className="soft" onClick={() => edit({ checklist: setSubtask(draft.checklist, item.id, false) })}>戻す</button>
+            </div>)}
+          </details>}
         </div>
       </section>
     </div>

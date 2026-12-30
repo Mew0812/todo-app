@@ -1,4 +1,4 @@
-import { backup, fresh, maintain, preserveTomorrowMoves, type Data } from './model.ts'
+import { backup, flattenGroups, fresh, maintain, preserveTomorrowMoves, type Data } from './model.ts'
 
 let connection: Promise<IDBDatabase> | undefined
 function open() {
@@ -31,9 +31,13 @@ export async function update(change?: Change, snapshotKey?: string): Promise<Dat
       try {
         const previous = request.result as Data | undefined
         if (previous === null) throw new Error('端末データを確認できません。')
-        const current = maintain(previous === undefined ? fresh() : previous)
+        const source = previous ?? fresh()
+        if (source.groups.length || source.tasks.some(row => row.groupId !== null)) {
+          store.put(source, 'migration:before-flat-list')
+        }
+        const current = flattenGroups(maintain(source))
         const changed = change ? change(current) : current
-        next = changed === current ? current : maintain(changed)
+        next = changed === current ? current : flattenGroups(maintain(changed))
         if (snapshotKey) {
           if (!previous) throw new Error('復元前のデータを確認できません。')
           store.put(previous, snapshotKey)
@@ -87,7 +91,7 @@ export async function restoreCloud(value: Data, key: string, meta: unknown, allo
       try {
         if (!allowed()) throw new Error('ログイン状態が変わりました。')
         if (request.result === undefined) throw new Error('端末の現在のデータを確認できません。')
-        next = preserveTomorrowMoves(request.result, next)
+        next = flattenGroups(maintain(preserveTomorrowMoves(request.result, next)))
         store.put(request.result, key + ':before-restore')
         store.put(next, 'current')
         store.put(meta, key)
