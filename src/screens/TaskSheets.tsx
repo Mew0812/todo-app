@@ -1,3 +1,4 @@
+import { CompletedActions } from '../components/CompletedActions'
 import { useImperativeHandle, useRef, useState, type Ref } from 'react'
 import { Plus, Trash2 } from 'lucide-react'
 import { formatDate, iso, localDate, offsetDate, setSubtask, trashItem, type Data, type Tab, type Task } from '../data/model'
@@ -163,9 +164,9 @@ export function TaskDetail({ task, today, onClose, onSave, undoRef, onDeletePend
             <summary>完了済み（{done.length}件）</summary>
             {done.map(item => <div className="checklist-row" key={item.id}>
               <span>{item.title}</span>
-              <button className="soft" onClick={() => edit({ checklist: setSubtask(draft.checklist, item.id, false) })}>戻す</button>
-              <button className="icon-button delete" aria-label={item.title + 'を削除'}
-                onClick={() => removeItem(item.id, true)}><Trash2 size={18} /></button>
+              <CompletedActions label={item.title + 'を削除'}
+                restore={() => edit({ checklist: setSubtask(draft.checklist, item.id, false) })}
+                remove={() => removeItem(item.id, true)} />
             </div>)}
           </details>}
         </div>

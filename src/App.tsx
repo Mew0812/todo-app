@@ -43,7 +43,7 @@ export default function App() {
   const direction = useRef<string | undefined>(undefined)
   const overlay = Boolean(settings || adding || detail)
   useViewport(overlay)
-  const swipe = useScreenSwipe(list, tab, overlay, next => {
+  const swipe = useScreenSwipe(list, tab, overlay || !data, next => {
     direction.current = tabs.indexOf(next) < tabs.indexOf(tab) ? 'today-content' : 'future-content'
     setTab(next)
   })

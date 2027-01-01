@@ -1,3 +1,4 @@
+import { CompletedActions } from '../components/CompletedActions'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { DndContext, DragOverlay, pointerWithin, rectIntersection, useDraggable, useDroppable,
   type CollisionDetection, type DragEndEvent } from '@dnd-kit/core'
@@ -38,11 +39,10 @@ const collision: CollisionDetection = args => {
 }
 
 export function HistoryRows({ tasks, onOpen, onRestore, onRemove }:
-  { tasks: Task[]; onOpen: (task: Task) => void; onRestore: (task: Task) => void; onRemove?: (task: Task) => void }) {
+  { tasks: Task[]; onOpen: (task: Task) => void; onRestore: (task: Task) => void; onRemove: (task: Task) => void }) {
   return <div className="history-list">{tasks.map(task => <div className="history-row" key={task.id}>
     <button className="text-button" onClick={() => onOpen(task)} aria-label={task.title}>{task.title}<time dateTime={task.completedAt!}>{localDate(new Date(task.completedAt!))}</time></button>
-    <button className="soft" onClick={() => onRestore(task)}>戻す</button>
-    {onRemove && <button className="danger" onClick={() => onRemove(task)}>削除</button>}
+    <CompletedActions restore={() => onRestore(task)} remove={() => onRemove(task)} />
   </div>)}</div>
 }
 
@@ -221,9 +221,8 @@ export function Todo({ data, tab, today, visible, completed, onAddDate, move, ac
           <button className="text-button" onClick={() => actions.open(task)}>
             <small className="parent-name">{task.title}</small>{item.title}
           </button>
-          <button className="soft" onClick={() => actions.subtask(task, item.id, false)}>戻す</button>
-          <button className="icon-button delete" aria-label={item.title + 'を削除'}
-            onClick={() => actions.deleteItem(task, item.id)}><Trash2 size={18} /></button>
+          <CompletedActions label={item.title + 'を削除'} restore={() => actions.subtask(task, item.id, false)}
+            remove={() => actions.deleteItem(task, item.id)} />
         </div>)}</div>
     </details>}
   </>

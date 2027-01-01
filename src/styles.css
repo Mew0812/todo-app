@@ -154,7 +154,7 @@ input[type="checkbox"] { accent-color: var(--accent); width: 21px; height: 21px;
 .subtasks input[type="checkbox"] { width: 17px; height: 17px; flex-basis: 17px; margin: 0; }
 .parent-name { display: block; color: var(--muted); }
 .done-items .checklist-row { padding-inline: 10px; justify-content: space-between; }
-.done-items button { flex-shrink: 0; }
+.done-items button { flex-shrink: 0; white-space: nowrap; }
 .history-list:empty { display: none; }
 .error { color: var(--danger); margin: 6px 0; font-size: var(--small); }
 .muted { color: var(--muted); font-size: var(--small); line-height: 1.6; }

@@ -4,12 +4,12 @@ import { formatDate, fresh, futureDates, iso, localDate, offsetDate } from '../s
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const card = (page: Page, name: string) => page.locator('.task-card').filter({ has: button(page, name) })
 
-async function swipeTo(page: Page, tab: '今日' | '明日以降' | '将来') {
+async function swipeTo(page: Page, tab: '今日' | '明日以降' | '将来', source = page.locator('main')) {
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
-  await page.locator('main').evaluate((target, to) => {
+  await source.evaluate((target, to) => {
     const pages = ['今日', '明日以降', '将来']
-    const right = pages.indexOf(to) < pages.indexOf(target.querySelector('h1')!.textContent!)
-    for (const [type, x] of [['touchstart', right ? 70 : 300], ['touchmove', right ? 190 : 180],
+    const right = pages.indexOf(to) < pages.indexOf(document.querySelector('main h1')!.textContent!)
+    for (const [type, x] of [['touchstart', right ? 70 : 270], ['touchmove', right ? 190 : 180],
       ['touchend', right ? 300 : 70]] as const) {
       const point = { identifier: 1, clientX: x, clientY: 180 }
       const event = new Event(type, { bubbles: true, cancelable: true })
@@ -1120,4 +1120,73 @@ test('standalone viewport diagnostics distinguish screen height from the web win
   expect(snapshot).toContain('viewport gap: 0')
   expect(snapshot).toContain('safe top/bottom: 62px / 34px')
   expect(await page.locator('nav').evaluate(el => el.getBoundingClientRect().bottom)).toBe(812)
+})
+
+test('completed parent and child actions align and subtask swipes leave controls untouched', async ({ page, context, browserName }) => {
+  await page.setViewportSize({ width: 320, height: 680 })
+  await page.goto('/')
+  const data = fresh()
+  const now = iso()
+  const base = { createdAt: now, updatedAt: now, deletedAt: null, note: '', important: false,
+    groupId: null, order: 0, completed: false, completedAt: null, date: localDate() }
+  const long = '長い名前'.repeat(12)
+  const checklist = Array.from({ length: 12 }, (_, i) => ({ id: String(i), title: '子' + i, checked: false }))
+  data.tasks.push({ ...base, id: 'a', title: '親', checklist: [...checklist,
+    { id: 'done', title: long, checked: true, completedAt: now }] },
+    { ...base, id: 'b', title: '翌日の親', date: offsetDate(localDate(), 1), checklist },
+    { ...base, id: 'c', title: long, completed: true, completedAt: now, checklist: [] })
+  await button(page, '設定').click()
+  page.once('dialog', dialog => dialog.accept())
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'tasks.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)),
+  })
+  await button(page, '閉じる').click()
+  await button(page, 'シートを閉じる').click()
+  const row = page.locator('.subtask-row').first()
+  const touch = browserName === 'chromium' ? await context.newCDPSession(page) : null
+  async function gesture(selector: string, right = false) {
+    const source = row.locator(selector)
+    const tab = right ? '今日' : '明日以降'
+    if (!touch) return swipeTo(page, tab, source)
+    const rect = (await source.boundingBox())!
+    const x = rect.x + rect.width / 2
+    const y = rect.y + rect.height / 2
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+    for (const delta of [20, 50, 75]) {
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + (right ? delta : -delta), y }] })
+    }
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await expect(page.locator('h1')).toHaveText(tab)
+    await page.locator('.today-content, .future-content').evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)))
+  }
+  for (const selector of ['label', '.star', '.delete']) {
+    await gesture(selector)
+    await gesture('input', true)
+    await expect(page.locator('.subtask-row')).toHaveCount(12)
+    await expect(row.locator('.star')).toHaveAttribute('aria-pressed', 'false')
+    await expect(page.locator('.toast, .floating-card, .sheet')).toHaveCount(0)
+  }
+  await row.locator('.star').tap()
+  await expect(row.locator('.star')).toHaveAttribute('aria-pressed', 'true')
+  await page.locator('.today-completed summary').tap()
+  const rows = page.locator('.today-completed .history-row')
+  await expect(rows).toHaveCount(2)
+  for (const selector of ['.soft', '.danger']) {
+    const buttons = rows.locator(selector)
+    const [a, b] = await buttons.evaluateAll(nodes => nodes.map(node => {
+      const { x, width, height } = node.getBoundingClientRect()
+      return { x, width, height, text: node.textContent, color: getComputedStyle(node).backgroundColor }
+    }))
+    expect(a).toEqual(b)
+    expect(a.text).toBe(selector === '.soft' ? '戻す' : '削除')
+  }
+  await expect(rows.last().locator('.parent-name')).toHaveText('親')
+  await swipeTo(page, '明日以降', rows.last().locator('.danger'))
+  await expect(page.locator('.subtask-row')).toHaveCount(12)
+  await swipeTo(page, '今日', row.locator('span'))
+  await expect(rows).toHaveCount(2)
+  await rows.last().locator('.danger').tap()
+  await expect(rows).toHaveCount(1)
+  await expect(page.locator('.toast')).toHaveCount(0)
+  await expect(page.locator('.subtask-row')).toHaveCount(12)
 })
